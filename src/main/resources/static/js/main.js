@@ -75,7 +75,7 @@ function getCurrentSession() {
 function fetchStudents() {
     const filterElement = document.getElementById("filter-toa");
     const toaSelected = filterElement ? filterElement.value : "";
-    const url = toaSelected ? `${API_BASE}/students?toa=${toaSelected}` : `${API_BASE}/students`;
+    const url = toaSelected ? `${API_BASE}/students?toa=${encodeURIComponent(toaSelected)}` : `${API_BASE}/students`;
 
     apiFetch(url)
         .then((response) => response.json())
@@ -113,19 +113,19 @@ function renderStudentTable(data) {
         const sdt = student.sdt || "";
 
         const toaBadge = toa.includes("B1") || toa.includes("B2")
-            ? `<span style="color: #3b82f6; font-weight: 700;">${toa}</span>`
-            : `<span style="color: #ec4899; font-weight: 700;">${toa}</span>`;
+            ? `<span style="color: #3b82f6; font-weight: 700;">${escapeHtml(toa)}</span>`
+            : `<span style="color: #ec4899; font-weight: 700;">${escapeHtml(toa)}</span>`;
 
         const tr = document.createElement("tr");
         tr.innerHTML = `
-            <td><strong>${msv}</strong></td>
-            <td>${ten}</td>
+            <td><strong>${escapeHtml(msv)}</strong></td>
+            <td>${escapeHtml(ten)}</td>
             <td>${toaBadge}</td>
-            <td><span style="background: #f1f5f9; padding: 4px 8px; border-radius: 4px; font-weight: 700; border: 1px solid #cbd5e1;">${phong}</span></td>
-            <td>${gt}</td>
-            <td>${sdt}</td>
+            <td><span style="background: #f1f5f9; padding: 4px 8px; border-radius: 4px; font-weight: 700; border: 1px solid #cbd5e1;">${escapeHtml(phong)}</span></td>
+            <td>${escapeHtml(gt)}</td>
+            <td>${escapeHtml(sdt)}</td>
             <td>
-                <button class="action-btn edit-btn" onclick="openEditForm('${msv}')">
+                <button class="action-btn edit-btn" data-id="${escapeHtml(msv)}" onclick="openEditForm(this.dataset.id)">
                     <i class="fa-solid fa-pen"></i>
                 </button>
             </td>
@@ -301,7 +301,7 @@ function manageRooms(buildingId) {
 
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Đang tải...</td></tr>';
 
-    apiFetch(`${API_BASE}/rooms?toa=${buildingId}`)
+    apiFetch(`${API_BASE}/rooms?toa=${encodeURIComponent(buildingId)}`)
         .then((response) => response.json())
         .then((rooms) => {
             tbody.innerHTML = "";
@@ -323,15 +323,15 @@ function manageRooms(buildingId) {
                 const statusClass = trangThai.toLowerCase().includes("đầy") || trangThai.toLowerCase().includes("day") ? "status-danger" : "status-success";
                 tbody.innerHTML += `
                     <tr>
-                        <td><strong>${id}</strong></td>
-                        <td>${loai}</td>
-                        <td>${sucChua}</td>
-                        <td>${dangO}</td>
-                        <td><span class="status-pill ${statusClass}">${trangThai}</span></td>
+                        <td><strong>${escapeHtml(id)}</strong></td>
+                        <td>${escapeHtml(loai)}</td>
+                        <td>${escapeHtml(sucChua)}</td>
+                        <td>${escapeHtml(dangO)}</td>
+                        <td><span class="status-pill ${statusClass}">${escapeHtml(trangThai)}</span></td>
                         <td>
                             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                                <button class="btn btn-secondary btn-small" onclick="filterByRoom('${id}')">Xem sinh viên</button>
-                                <button class="btn btn-primary btn-small" onclick="openInvoiceFormForRoom('${id}')">Lập hóa đơn</button>
+                                <button class="btn btn-secondary btn-small" data-id="${escapeHtml(id)}" onclick="filterByRoom(this.dataset.id)">Xem sinh viên</button>
+                                <button class="btn btn-primary btn-small" data-id="${escapeHtml(id)}" onclick="openInvoiceFormForRoom(this.dataset.id)">Lập hóa đơn</button>
                             </div>
                         </td>
                     </tr>
@@ -353,7 +353,7 @@ function filterByRoom(roomId) {
     }
 
     showSection("list-section");
-    apiFetch(`${API_BASE}/students?phong=${roomId}`)
+    apiFetch(`${API_BASE}/students?phong=${encodeURIComponent(roomId)}`)
         .then((response) => response.json())
         .then((data) => {
             allStudents = data;
@@ -432,12 +432,12 @@ function renderAdminRepairTable(items) {
 
         tbody.innerHTML += `
             <tr>
-                <td><strong>#${item.id ?? ""}</strong></td>
-                <td>${item.msv || ""}</td>
-                <td>${item.roomId || "--"}</td>
-                <td>${item.category || "Khác"}</td>
-                <td style="max-width: 320px;">${item.description || ""}</td>
-                <td>${item.createdAt || ""}</td>
+                <td><strong>#${escapeHtml(item.id ?? "")}</strong></td>
+                <td>${escapeHtml(item.msv || "")}</td>
+                <td>${escapeHtml(item.roomId || "--")}</td>
+                <td>${escapeHtml(item.category || "Khác")}</td>
+                <td style="max-width: 320px;">${escapeHtml(item.description || "")}</td>
+                <td>${escapeHtml(item.createdAt || "")}</td>
                 <td><span class="status-pill ${statusClass}">${formatRepairStatus(status)}</span></td>
                 <td>${renderRepairActions(item.id, status)}</td>
             </tr>
@@ -493,7 +493,7 @@ function loadAdminInvoices() {
         return;
     }
 
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Đang tải...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">Đang tải...</td></tr>';
 
     apiFetch(`${API_BASE}/invoices`)
         .then((response) => response.json())
@@ -502,7 +502,7 @@ function loadAdminInvoices() {
         })
         .catch((error) => {
             console.error(error);
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#ef4444;">Không tải được danh sách hóa đơn.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#ef4444;">Không tải được danh sách hóa đơn.</td></tr>';
         });
 }
 
@@ -514,7 +514,7 @@ function renderAdminInvoiceTable(items) {
 
     tbody.innerHTML = "";
     if (!items.length) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Chưa có hóa đơn nào.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">Chưa có hóa đơn nào.</td></tr>';
         return;
     }
 
@@ -526,13 +526,14 @@ function renderAdminInvoiceTable(items) {
 
         tbody.innerHTML += `
             <tr>
-                <td><strong>#${invoice.idHoaDon || ""}</strong></td>
-                <td>${invoice.idPhong || ""}</td>
-                <td>${invoice.thangNam || ""}</td>
+                <td><strong>#${escapeHtml(invoice.idHoaDon || "")}</strong></td>
+                <td>${escapeHtml(invoice.idPhong || "")}</td>
+                <td>${escapeHtml(invoice.thangNam || "")}</td>
                 <td>${soDien} kWh</td>
                 <td>${soNuoc} m³</td>
                 <td style="font-weight:700;">${formatCurrency(invoice.tongTien || 0)}</td>
-                <td><span class="status-pill ${daDong ? "status-success" : "status-danger"}">${trangThai}</span></td>
+                <td><span class="status-pill ${daDong ? "status-success" : "status-danger"}">${escapeHtml(trangThai)}</span></td>
+                <td>${daDong ? "-" : `<button class="btn btn-primary btn-small" type="button" onclick="payInvoice(${Number(invoice.idHoaDon)})">Xác nhận đã đóng</button>`}</td>
             </tr>
         `;
     });
@@ -794,10 +795,10 @@ function renderRoommates(student, roomMates) {
         const isCurrentUser = mate.msv === student.msv;
         roomMateTable.innerHTML += `
             <tr ${isCurrentUser ? 'style="background:#f8fafc;"' : ""}>
-                <td><strong>${mate.msv || ""}</strong></td>
-                <td>${mate.hoTen || ""}${isCurrentUser ? " (Bạn)" : ""}</td>
+                <td><strong>${escapeHtml(mate.msv || "")}</strong></td>
+                <td>${escapeHtml(mate.hoTen || "")}${isCurrentUser ? " (Bạn)" : ""}</td>
                 <td>Giường ${index + 1}</td>
-                <td>${mate.sdt || "Chưa cập nhật"}</td>
+                <td>${escapeHtml(mate.sdt || "Chưa cập nhật")}</td>
             </tr>
         `;
     });
@@ -824,12 +825,12 @@ function renderInvoices(invoices) {
 
         tbody.innerHTML += `
             <tr>
-                <td>${invoice.thangNam || ""}</td>
+                <td>${escapeHtml(invoice.thangNam || "")}</td>
                 <td>${soDien}</td>
                 <td>${soNuoc}</td>
                 <td style="font-weight:700; color:${daDong ? "var(--text-main)" : "var(--danger)"};">${formatCurrency(invoice.tongTien || 0)}</td>
-                <td><span class="status-pill ${daDong ? "status-success" : "status-danger"}">${trangThai}</span></td>
-                <td>${daDong ? "-" : `<button class="btn btn-primary btn-small" type="button" onclick="payInvoice(${invoice.idHoaDon})">Thanh toán</button>`}</td>
+                <td><span class="status-pill ${daDong ? "status-success" : "status-danger"}">${escapeHtml(trangThai)}</span></td>
+                <td>${daDong ? "-" : "Nộp tại ban quản lý"}</td>
             </tr>
         `;
     });
@@ -869,11 +870,11 @@ function renderRepairHistory(items) {
         list.innerHTML += `
             <div class="repair-history-item">
                 <div>
-                    <strong>${item.category || "Khác"}</strong>
-                    <p>${item.description || ""}</p>
+                    <strong>${escapeHtml(item.category || "Khác")}</strong>
+                    <p>${escapeHtml(item.description || "")}</p>
                 </div>
                 <div class="repair-meta">
-                    <span>${item.createdAt || ""}</span>
+                    <span>${escapeHtml(item.createdAt || "")}</span>
                     <span class="status-pill ${getRepairStatusClass(status)}">${formatRepairStatus(status)}</span>
                 </div>
             </div>
@@ -930,9 +931,7 @@ function payInvoice(invoiceId) {
             if (!response.ok) {
                 throw new Error(body.message || "Thanh toán thất bại.");
             }
-            if (currentStudentPortalData?.student?.msv) {
-                loadStudentPortal(currentStudentPortalData.student.msv);
-            }
+            loadAdminInvoices();
             alert("Đã cập nhật trạng thái thanh toán.");
         })
         .catch((error) => {
@@ -948,7 +947,7 @@ function renderStudentPortalError(message) {
             <div class="empty-state-card">
                 <i class="fa-solid fa-circle-exclamation"></i>
                 <h3>Không tải được dữ liệu</h3>
-                <p>${message}</p>
+                <p>${escapeHtml(message)}</p>
             </div>
         `;
     }
@@ -1014,6 +1013,10 @@ function getRepairStatusClass(status) {
     return "status-danger";
 }
 
+function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
 function setText(id, value) {
     const element = document.getElementById(id);
     if (element) {
@@ -1043,7 +1046,7 @@ function formatCurrency(value) {
 async function exportStudentsExcel() {
 
     try {
-        const response = await fetch("http://localhost:8081/api/students");
+        const response = await apiFetch(`${API_BASE}/students`);
 
         const students = await response.json();
 
