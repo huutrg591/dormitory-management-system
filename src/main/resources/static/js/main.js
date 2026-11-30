@@ -61,7 +61,7 @@ function initStudentPage() {
 
     bindProtectedPageGuard("student");
     bindStudentInteractions();
-    loadStudentPortal(session.portalMsv || session.username);
+    loadStudentPortal(session.username);
 }
 
 function getCurrentSession() {
@@ -77,7 +77,7 @@ function fetchStudents() {
     const toaSelected = filterElement ? filterElement.value : "";
     const url = toaSelected ? `${API_BASE}/students?toa=${toaSelected}` : `${API_BASE}/students`;
 
-    fetch(url)
+    apiFetch(url)
         .then((response) => response.json())
         .then((data) => {
             allStudents = data;
@@ -254,7 +254,7 @@ function submitStudentForm(event) {
     const method = isEditMode ? "PUT" : "POST";
     const url = isEditMode ? `${API_BASE}/students/${encodeURIComponent(payload.msv)}` : `${API_BASE}/students`;
 
-    fetch(url, {
+    apiFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -282,9 +282,11 @@ function logout() {
         return;
     }
 
-    localStorage.removeItem("userSession");
-    sessionStorage.setItem("authMessage", "Bạn cần đăng nhập để tiếp tục.");
-    window.location.replace("login.html");
+    apiFetch(`${API_BASE}/auth/logout`, { method: "POST" }).finally(() => {
+        localStorage.removeItem("userSession");
+        sessionStorage.setItem("authMessage", "Bạn cần đăng nhập để tiếp tục.");
+        window.location.replace("login.html");
+    });
 }
 
 function manageRooms(buildingId) {
@@ -299,7 +301,7 @@ function manageRooms(buildingId) {
 
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Đang tải...</td></tr>';
 
-    fetch(`${API_BASE}/rooms?toa=${buildingId}`)
+    apiFetch(`${API_BASE}/rooms?toa=${buildingId}`)
         .then((response) => response.json())
         .then((rooms) => {
             tbody.innerHTML = "";
@@ -351,7 +353,7 @@ function filterByRoom(roomId) {
     }
 
     showSection("list-section");
-    fetch(`${API_BASE}/students?phong=${roomId}`)
+    apiFetch(`${API_BASE}/students?phong=${roomId}`)
         .then((response) => response.json())
         .then((data) => {
             allStudents = data;
@@ -375,7 +377,7 @@ function loadAdminRepairs() {
 
     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">Đang tải...</td></tr>';
 
-    fetch(url)
+    apiFetch(url)
         .then((response) => response.json())
         .then((items) => {
             allRepairs = Array.isArray(items) ? items : [];
@@ -467,7 +469,7 @@ function createRepairActionButton(id, nextStatus, label, className) {
 }
 
 function updateRepairStatus(id, status) {
-    fetch(`${API_BASE}/repairs/${id}/status`, {
+    apiFetch(`${API_BASE}/repairs/${id}/status`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status })
@@ -493,7 +495,7 @@ function loadAdminInvoices() {
 
     tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Đang tải...</td></tr>';
 
-    fetch(`${API_BASE}/invoices`)
+    apiFetch(`${API_BASE}/invoices`)
         .then((response) => response.json())
         .then((items) => {
             renderAdminInvoiceTable(Array.isArray(items) ? items : []);
@@ -548,7 +550,7 @@ function submitInvoiceForm(event) {
         chiSoNuocMoi: getInputValue("invoice-water-new")
     };
 
-    fetch(`${API_BASE}/invoices`, {
+    apiFetch(`${API_BASE}/invoices`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -654,7 +656,7 @@ function loadStudentPortal(msv) {
         emptyState.style.display = "flex";
     }
 
-    fetch(`${API_BASE}/student-portal/${encodeURIComponent(msv)}`)
+    apiFetch(`${API_BASE}/student-portal/${encodeURIComponent(msv)}`)
         .then(async (response) => {
             const payload = await response.json();
             if (!response.ok) {
@@ -755,7 +757,7 @@ function submitStudentProfileForm(event) {
         idPhong: student.idPhong || ""
     };
 
-    fetch(`${API_BASE}/students/${encodeURIComponent(student.msv)}`, {
+    apiFetch(`${API_BASE}/students/${encodeURIComponent(student.msv)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -840,7 +842,7 @@ function loadRepairHistory() {
         return;
     }
 
-    fetch(`${API_BASE}/repairs?msv=${encodeURIComponent(student.msv)}`)
+    apiFetch(`${API_BASE}/repairs?msv=${encodeURIComponent(student.msv)}`)
         .then((response) => response.json())
         .then((items) => renderRepairHistory(items))
         .catch((error) => {
@@ -901,7 +903,7 @@ function submitRepairRequest(event) {
         description: form.querySelector("[name='repair-description']").value.trim()
     };
 
-    fetch(`${API_BASE}/repairs`, {
+    apiFetch(`${API_BASE}/repairs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -922,7 +924,7 @@ function submitRepairRequest(event) {
 }
 
 function payInvoice(invoiceId) {
-    fetch(`${API_BASE}/invoices/${invoiceId}/pay`, { method: "PUT" })
+    apiFetch(`${API_BASE}/invoices/${invoiceId}/pay`, { method: "PUT" })
         .then(async (response) => {
             const body = await response.json();
             if (!response.ok) {

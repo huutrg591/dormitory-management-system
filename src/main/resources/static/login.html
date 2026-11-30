@@ -250,11 +250,15 @@
             <div id="register-panel-content" class="auth-panel">
                 <form id="register-form" class="login-form">
                     <div class="register-hint">
-                        Bạn có thể nhập <strong>MSV hoặc mã bất kỳ</strong> để tạo tài khoản test. Sau khi đăng ký, bạn đăng nhập bằng chính mã đó.
+                        Nhập <strong>MSV và ngày sinh</strong> đúng với hồ sơ do quản lý ký túc xá đã tạo.
                     </div>
                     <div>
                         <label for="register-msv">MSV</label>
                         <input type="text" id="register-msv" placeholder="Ví dụ: B21DCCN001" required>
+                    </div>
+                    <div>
+                        <label for="register-birthday">Ngày sinh</label>
+                        <input type="date" id="register-birthday" required>
                     </div>
                     <div>
                         <label for="register-password">Mật khẩu</label>
@@ -279,6 +283,7 @@
         </section>
     </div>
 
+    <script src="js/api.js"></script>
     <script>
         const API_BASE = "/api";
         const loginForm = document.getElementById("login-form");
@@ -301,7 +306,7 @@
             const password = document.getElementById("password").value;
 
             try {
-                const response = await fetch(`${API_BASE}/auth/login`, {
+                const response = await apiFetch(`${API_BASE}/auth/login`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ username, password })
@@ -328,14 +333,15 @@
             hideBox(loginInfoBox);
 
             const msv = document.getElementById("register-msv").value.trim();
+            const ngaySinh = document.getElementById("register-birthday").value;
             const password = document.getElementById("register-password").value;
             const confirmPassword = document.getElementById("register-confirm-password").value;
 
             try {
-                const response = await fetch(`${API_BASE}/auth/register`, {
+                const response = await apiFetch(`${API_BASE}/auth/register`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ msv, password, confirmPassword })
+                    body: JSON.stringify({ msv, ngaySinh, password, confirmPassword })
                 });
 
                 const body = await response.json();
