@@ -3,6 +3,9 @@ package com.example.TTCS.model;
 import jakarta.persistence.*;
 import lombok.Data;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @Entity
 @Table(name = "hoa_don")
 @Data
@@ -36,4 +39,15 @@ public class HoaDon {
 
     @Column(name = "trang_thai")
     private String trangThai;
+
+    // Hóa đơn lập trước khi có chia tiền sẽ không có phần nào.
+    @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
+    @JoinColumn(name = "id_hoa_don", nullable = false, updatable = false)
+    @OrderBy("msv")
+    private List<PhanHoaDon> shares = new ArrayList<>();
+
+    // Dữ liệu cũ có cả "Da dong" không dấu.
+    public boolean isPaid() {
+        return "Đã đóng".equalsIgnoreCase(trangThai) || "Da dong".equalsIgnoreCase(trangThai);
+    }
 }

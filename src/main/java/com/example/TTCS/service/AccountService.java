@@ -1,7 +1,9 @@
 package com.example.TTCS.service;
 
 import com.example.TTCS.model.Account;
+import com.example.TTCS.model.Student;
 import com.example.TTCS.repository.AccountRepository;
+import com.example.TTCS.repository.StudentRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
@@ -19,6 +21,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class AccountService implements UserDetailsService, ApplicationRunner {
@@ -28,6 +32,9 @@ public class AccountService implements UserDetailsService, ApplicationRunner {
 
     @Autowired
     private AccountRepository accountRepository;
+
+    @Autowired
+    private StudentRepository studentRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -42,11 +49,12 @@ public class AccountService implements UserDetailsService, ApplicationRunner {
     public void run(ApplicationArguments args) throws SQLException {
         hashPlainPasswords();
         createAdminIfMissing(adminPassword);
+        createStudentAccounts();
     }
 
     @Override
     public UserDetails loadUserByUsername(String username) {
-        Account account = accountRepository.findById(username)
+        Account account = accountRepository.findByUsernameIgnoreCase(username)
                 .orElseThrow(() -> new UsernameNotFoundException(username));
         String role = account.getRole() == null ? "" : account.getRole().toUpperCase(Locale.ROOT);
         return User.withUsername(account.getUsername())
@@ -62,11 +70,7 @@ public class AccountService implements UserDetailsService, ApplicationRunner {
         if (plain.isEmpty()) {
             return;
         }
-        // MySQL không bật strict mode sẽ cắt cụt chuỗi băm và làm mất mật khẩu, nên kiểm tra trước khi ghi.
-        if (passwordColumnSize() < BCRYPT_LENGTH) {
-            throw new IllegalStateException(
-                    "Cột tai_khoan.password quá ngắn cho BCrypt. Hãy chạy db/upgrade-password.sql rồi khởi động lại.");
-        }
+        requireRoomForHash();
         plain.forEach(a -> a.setPassword(passwordEncoder.encode(a.getPassword())));
         accountRepository.saveAll(plain);
     }
@@ -82,6 +86,44 @@ public class AccountService implements UserDetailsService, ApplicationRunner {
         admin.setPassword(passwordEncoder.encode(password));
         admin.setRole("admin");
         accountRepository.save(admin);
+    }
+
+    /** Tạo tài khoản còn thiếu cho sinh viên đã có hồ sơ; mật khẩu ban đầu là MSV, phải đổi khi đăng nhập. */
+    public void createStudentAccounts() throws SQLException {
+        Set<String> existing = accountRepository.findAll().stream()
+                .map(a -> a.getUsername().toLowerCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+        List<String> missing = studentRepository.findAll().stream()
+                .map(Student::getMsv)
+                .filter(msv -> !existing.contains(msv.toLowerCase(Locale.ROOT)))
+                .toList();
+        if (missing.isEmpty()) {
+            return;
+        }
+        requireRoomForHash();
+        accountRepository.saveAll(missing.stream().map(this::newStudentAccount).toList());
+    }
+
+    public void createStudentAccount(String msv) {
+        if (!accountRepository.existsById(msv)) {
+            accountRepository.save(newStudentAccount(msv));
+        }
+    }
+
+    private Account newStudentAccount(String msv) {
+        Account account = new Account();
+        account.setUsername(msv);
+        account.setPassword(passwordEncoder.encode(msv));
+        account.setRole("student");
+        return account;
+    }
+
+    // MySQL không bật strict mode sẽ cắt cụt chuỗi băm và làm mất mật khẩu, nên kiểm tra trước khi ghi.
+    private void requireRoomForHash() throws SQLException {
+        if (passwordColumnSize() < BCRYPT_LENGTH) {
+            throw new IllegalStateException(
+                    "Cột tai_khoan.password quá ngắn cho BCrypt. Hãy chạy db/upgrade-password.sql rồi khởi động lại.");
+        }
     }
 
     private int passwordColumnSize() throws SQLException {

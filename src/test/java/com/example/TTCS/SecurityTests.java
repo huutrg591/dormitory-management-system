@@ -77,11 +77,6 @@ class SecurityTests {
                 .andReturn().getRequest().getSession(false);
     }
 
-    private ResultActions register(String msv, String birthday, String password) throws Exception {
-        return send(post("/api/auth/register"), null, "{\"msv\":\"" + msv + "\",\"ngaySinh\":\"" + birthday
-                + "\",\"password\":\"" + password + "\",\"confirmPassword\":\"" + password + "\"}");
-    }
-
     @Test
     void anonymousCanOpenPagesButNotData() throws Exception {
         mvc.perform(get("/login.html")).andExpect(status().isOk()).andExpect(cookie().exists("XSRF-TOKEN"));
@@ -141,20 +136,71 @@ class SecurityTests {
         invoice.setTrangThai("Chưa thanh toán");
         String url = "/api/invoices/" + invoices.save(invoice).getIdHoaDon() + "/pay";
         send(put(url), login("SV1", "sv1-pass"), null).andExpect(status().isForbidden());
+        send(put(url.replace("/pay", "/shares/SV1/pay")), login("SV1", "sv1-pass"), null)
+                .andExpect(status().isForbidden());
         send(put(url), login("admin", "admin-pass"), null).andExpect(status().isOk());
     }
 
+    private ResultActions changePassword(MockHttpSession session, String old, String next) throws Exception {
+        return send(post("/api/auth/change-password"), session, "{\"oldPassword\":\"" + old
+                + "\",\"newPassword\":\"" + next + "\",\"confirmPassword\":\"" + next + "\"}");
+    }
+
     @Test
-    void registerNeedsExistingStudentAndMatchingBirthday() throws Exception {
-        register("SV9", "2004-03-04", "secret123").andExpect(status().isBadRequest());
-        register("SV2", "2000-01-01", "secret123").andExpect(status().isBadRequest());
-        register("SV2", "2004-03-04", "123").andExpect(status().isBadRequest());
-        register("SV2", "2004-03-04", "a".repeat(73)).andExpect(status().isBadRequest());
-        assertFalse(students.existsById("SV9"));
-        register("SV2", "2004-03-04", "secret123").andExpect(status().isCreated());
-        assertTrue(accounts.findById("SV2").orElseThrow().getPassword().startsWith("$2"));
-        register("SV2", "2004-03-04", "another123").andExpect(status().isBadRequest());
-        login("SV2", "secret123");
+    void everyStudentGetsOneAccountWithMsvAsPassword() throws Exception {
+        accountService.createStudentAccounts();
+        accountService.createStudentAccounts();
+        assertEquals(3, accounts.count());
+        assertTrue(encoder.matches("SV2", accounts.findById("SV2").orElseThrow().getPassword()));
+        // Tài khoản có sẵn giữ nguyên mật khẩu.
+        login("SV1", "sv1-pass");
+        send(post("/api/auth/register"), null, "{}").andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void defaultPasswordIgnoresCaseButChosenPasswordDoesNot() throws Exception {
+        account("B21TEST", encoder.encode("B21TEST"), "student");
+        MockHttpSession session = (MockHttpSession) tryLogin("b21test", "b21test").andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("B21TEST"))
+                .andExpect(jsonPath("$.mustChangePassword").value(true))
+                .andReturn().getRequest().getSession(false);
+        tryLogin("B21TEST", "B21Test").andExpect(status().isOk());
+        changePassword(session, "b21test", "Moi-123456").andExpect(status().isOk());
+        tryLogin("b21test", "moi-123456").andExpect(status().isUnauthorized());
+        tryLogin("b21test", "Moi-123456").andExpect(status().isOk());
+        tryLogin("b21test", "b21test").andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void addingAStudentCreatesTheAccount() throws Exception {
+        send(post("/api/students"), login("admin", "admin-pass"),
+                "{\"msv\":\"SV3000\",\"hoTen\":\"C\",\"ngaySinh\":\"2004-01-02\",\"gioiTinh\":\"Nam\","
+                        + "\"sdt\":\"0900000003\",\"queQuan\":\"HN\",\"idPhong\":\"P2\"}")
+                .andExpect(status().isOk());
+        tryLogin("SV3000", "SV3000").andExpect(status().isOk())
+                .andExpect(jsonPath("$.mustChangePassword").value(true));
+    }
+
+    @Test
+    void defaultPasswordMustBeChangedBeforeSeeingData() throws Exception {
+        account("SV2000", encoder.encode("SV2000"), "student");
+        students.save(new Student("SV2000", "D", "2004-01-02", "Nam", "0900000004", "HN", "P1"));
+        MockHttpSession session = login("SV2000", "SV2000");
+        send(get("/api/student-portal/SV2000"), session, null).andExpect(status().isForbidden());
+        send(get("/api/repairs?msv=SV2000"), session, null).andExpect(status().isForbidden());
+        send(put("/api/students/SV2000"), session, "{}").andExpect(status().isForbidden());
+
+        changePassword(null, "SV2000", "moi-123456").andExpect(status().isUnauthorized());
+        changePassword(session, "sai", "moi-123456").andExpect(status().isBadRequest());
+        changePassword(session, "SV2000", "sv2000").andExpect(status().isBadRequest());
+        changePassword(session, "SV2000", "123").andExpect(status().isBadRequest());
+        changePassword(session, "SV2000", "a".repeat(73)).andExpect(status().isBadRequest());
+        changePassword(session, "SV2000", "moi-123456").andExpect(status().isOk());
+
+        send(get("/api/student-portal/SV2000"), session, null).andExpect(status().isOk());
+        tryLogin("SV2000", "SV2000").andExpect(status().isUnauthorized());
+        tryLogin("SV2000", "moi-123456").andExpect(status().isOk())
+                .andExpect(jsonPath("$.mustChangePassword").value(false));
     }
 
     @Test

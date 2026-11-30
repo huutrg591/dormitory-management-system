@@ -1,8 +1,11 @@
 package com.example.TTCS.service;
 
 import com.example.TTCS.model.HoaDon;
+import com.example.TTCS.model.PhanHoaDon;
+import com.example.TTCS.model.Student;
 import com.example.TTCS.repository.HoaDonRepository;
 import com.example.TTCS.repository.PhongRepository;
+import com.example.TTCS.repository.StudentRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +27,9 @@ public class InvoiceService {
 
     @Autowired
     private PhongRepository phongRepository;
+
+    @Autowired
+    private StudentRepository studentRepository;
 
 
     public List<HoaDon> getAll() {
@@ -58,27 +64,39 @@ public class InvoiceService {
         int newWater = getInt(payload, "chiSoNuocMoi");
         validateMeterIndexes(oldElectric, newElectric, oldWater, newWater);
 
-        return hoaDonRepository.save(buildInvoice(roomId, thangNam, oldElectric, newElectric, oldWater, newWater));
+        List<Student> occupants = studentRepository.findByIdPhongOrderByMsvAsc(roomId);
+        if (occupants.isEmpty()) {
+            throw new RuntimeException("Phòng " + roomId + " chưa có sinh viên để chia hóa đơn.");
+        }
+
+        HoaDon invoice = buildInvoice(roomId, thangNam, oldElectric, newElectric, oldWater, newWater);
+        for (Student student : occupants) {
+            PhanHoaDon share = new PhanHoaDon();
+            share.setMsv(student.getMsv());
+            invoice.getShares().add(share);
+        }
+        splitTotal(invoice);
+        return hoaDonRepository.save(invoice);
     }
 
     @Transactional
 public HoaDon markAsPaid(Integer invoiceId) {
 
-    HoaDon invoice = hoaDonRepository.findById(invoiceId)
+    HoaDon invoice = hoaDonRepository.findForUpdate(invoiceId)
             .orElseThrow(() ->
                     new RuntimeException(
                             "Không tìm thấy hóa đơn " + invoiceId
                     )
             );
 
-    if ("Đã đóng"
-            .equalsIgnoreCase(invoice.getTrangThai())) {
+    if (invoice.isPaid()) {
 
         throw new RuntimeException(
                 "Hóa đơn đã được thanh toán trước đó."
         );
     }
 
+    invoice.getShares().forEach(share -> share.setDaDong(true));
     invoice.setTrangThai("Đã đóng");
 
     return hoaDonRepository.save(invoice);
@@ -89,20 +107,20 @@ public HoaDon updateInvoice(
         Integer invoiceId,
         Map<String, Object> payload) {
 
-    HoaDon invoice = hoaDonRepository.findById(invoiceId)
+    HoaDon invoice = hoaDonRepository.findForUpdate(invoiceId)
             .orElseThrow(() ->
                     new RuntimeException(
                             "Không tìm thấy hóa đơn " + invoiceId
                     )
             );
 
-    if ("Đã đóng"
-            .equalsIgnoreCase(invoice.getTrangThai())) {
+    if (invoice.isPaid()) {
 
         throw new RuntimeException(
                 "Không thể chỉnh sửa hóa đơn đã thanh toán."
         );
     }
+    requireNoSharePaid(invoice);
 
     int oldElectric = getInt(payload, "chiSoDienCu");
     int newElectric = getInt(payload, "chiSoDienMoi");
@@ -132,30 +150,71 @@ public HoaDon updateInvoice(
             )
     );
 
+    splitTotal(invoice);
+
     return hoaDonRepository.save(invoice);
 }
 @Transactional
 public String deleteInvoice(Integer invoiceId) {
 
-    HoaDon invoice = hoaDonRepository.findById(invoiceId)
+    HoaDon invoice = hoaDonRepository.findForUpdate(invoiceId)
             .orElseThrow(() ->
                     new RuntimeException(
                             "Không tìm thấy hóa đơn " + invoiceId
                     )
             );
 
-    if ("Đã đóng"
-            .equalsIgnoreCase(invoice.getTrangThai())) {
+    if (invoice.isPaid()) {
 
         throw new RuntimeException(
                 "Không thể xóa hóa đơn đã thanh toán."
         );
     }
 
+    requireNoSharePaid(invoice);
     hoaDonRepository.delete(invoice);
 
     return "Xóa hóa đơn thành công!";
 }
+
+    @Transactional
+    public HoaDon markSharePaid(Integer invoiceId, String msv) {
+        HoaDon invoice = hoaDonRepository.findForUpdate(invoiceId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy hóa đơn " + invoiceId));
+        PhanHoaDon share = invoice.getShares().stream()
+                .filter(s -> s.getMsv().equalsIgnoreCase(msv))
+                .findFirst()
+                .orElseThrow(() -> new RuntimeException("Sinh viên " + msv + " không có phần trong hóa đơn này."));
+        if (share.isDaDong()) {
+            throw new RuntimeException("Sinh viên " + msv + " đã đóng phần này.");
+        }
+
+        share.setDaDong(true);
+        if (invoice.getShares().stream().allMatch(PhanHoaDon::isDaDong)) {
+            invoice.setTrangThai("Đã đóng");
+        }
+        return hoaDonRepository.save(invoice);
+    }
+
+    private void requireNoSharePaid(HoaDon invoice) {
+        if (invoice.getShares().stream().anyMatch(PhanHoaDon::isDaDong)) {
+            throw new RuntimeException("Đã có sinh viên đóng tiền, không thể sửa hoặc xóa hóa đơn.");
+        }
+    }
+
+    // Làm tròn đến đồng; số dư chia thêm 1 đồng cho những người đầu để tổng các phần khớp hóa đơn.
+    private void splitTotal(HoaDon invoice) {
+        List<PhanHoaDon> shares = invoice.getShares();
+        if (shares.isEmpty()) {
+            return;
+        }
+        long total = Math.round(invoice.getTongTien());
+        long base = total / shares.size();
+        long remainder = total % shares.size();
+        for (int i = 0; i < shares.size(); i++) {
+            shares.get(i).setSoTien(base + (i < remainder ? 1 : 0));
+        }
+    }
 
     private HoaDon buildInvoice(String roomId, String thangNam, int oldElectric, int newElectric, int oldWater, int newWater) {
         HoaDon invoice = new HoaDon();
@@ -171,10 +230,14 @@ public String deleteInvoice(Integer invoiceId) {
     }
 
     private double calculateTotal(int oldElectric, int newElectric, int oldWater, int newWater) {
-        return ((newElectric - oldElectric) * ELECTRIC_PRICE) + ((newWater - oldWater) * WATER_PRICE);
+        return (double) (newElectric - oldElectric) * ELECTRIC_PRICE
+                + (double) (newWater - oldWater) * WATER_PRICE;
     }
 
     private void validateMeterIndexes(int oldElectric, int newElectric, int oldWater, int newWater) {
+        if (oldElectric < 0 || oldWater < 0) {
+            throw new RuntimeException("Chỉ số điện, nước không được âm.");
+        }
         if (newElectric < oldElectric) {
             throw new RuntimeException("Chỉ số điện mới phải lớn hơn hoặc bằng chỉ số điện cũ.");
         }

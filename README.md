@@ -12,15 +12,34 @@ Giao diện HTML/CSS/JavaScript nằm trong `src/main/resources/static` và đư
 |---|---|
 | Thêm, sửa, tìm kiếm sinh viên; xuất Excel | Xem phòng, bạn cùng phòng, hóa đơn của mình |
 | Xem phòng theo tòa, xếp và chuyển phòng | Sửa thông tin cá nhân (không đổi phòng, giới tính) |
-| Lập hóa đơn, xác nhận đã đóng tiền | Gửi và theo dõi yêu cầu sửa chữa |
-| Xử lý yêu cầu sửa chữa | Tự đăng ký tài khoản bằng MSV và ngày sinh |
+| Lập hóa đơn phòng, xác nhận từng sinh viên đã đóng | Gửi và theo dõi yêu cầu sửa chữa |
+| Xử lý yêu cầu sửa chữa | Đổi mật khẩu ở lần đăng nhập đầu tiên |
+
+## Chia hóa đơn
+
+- Khi admin lập hóa đơn, tổng tiền điện nước được chia đều cho các sinh viên đang ở trong phòng
+  (làm tròn đến đồng, tổng các phần bằng đúng hóa đơn).
+- Admin xác nhận từng người đã đóng. Khi đủ mọi người, hóa đơn chuyển sang "Đã đóng" và nằm trong
+  mục lịch sử của sinh viên.
+- Phần tiền gắn với sinh viên: chuyển phòng vẫn thấy khoản của mình, người mới vào không bị tính.
+- Đã có người đóng thì không sửa hoặc xóa được hóa đơn.
 
 ## Bảo mật
 
 - Mật khẩu băm bằng BCrypt.
 - Đăng nhập bằng session, có chống CSRF.
 - API kiểm tra vai trò; sinh viên chỉ truy cập được dữ liệu của mình.
-- Đăng ký yêu cầu hồ sơ sinh viên có sẵn và đúng ngày sinh.
+- Mỗi sinh viên có hồ sơ được tạo sẵn tài khoản, không có chức năng tự đăng ký.
+
+## Đăng nhập
+
+| Người dùng | Tên đăng nhập | Mật khẩu |
+|---|---|---|
+| Sinh viên | MSV | Lần đầu là MSV, sau đó là mật khẩu tự đặt |
+| Quản trị viên | `admin` | Đặt qua `APP_ADMIN_PASSWORD` khi khởi tạo |
+
+- Tên đăng nhập và mật khẩu ban đầu không phân biệt hoa thường. Mật khẩu tự đặt thì có.
+- Lần đầu đăng nhập phải đặt mật khẩu mới (ít nhất 6 ký tự, khác MSV) rồi mới xem được dữ liệu.
 
 ## Cấu trúc dự án
 
@@ -40,18 +59,19 @@ db/                         script SQL
 
 | Đường dẫn | Chức năng | Quyền |
 |---|---|---|
-| `/api/auth/login`, `/logout`, `/register` | Đăng nhập, đăng xuất, đăng ký | Công khai |
+| `/api/auth/login`, `/logout` | Đăng nhập, đăng xuất | Công khai |
+| `/api/auth/change-password` | Đổi mật khẩu | Đã đăng nhập |
 | `GET`, `POST /api/students` | Danh sách, thêm sinh viên | Admin |
 | `PUT /api/students/{msv}` | Cập nhật hồ sơ | Admin hoặc chính sinh viên |
 | `GET /api/rooms` | Danh sách phòng | Admin |
-| `/api/invoices/**` | Lập, sửa, xóa, xác nhận đóng tiền | Admin |
+| `/api/invoices/**` | Lập, sửa, xóa, xác nhận đóng tiền (cả hóa đơn hoặc từng người) | Admin |
 | `GET /api/student-portal/{msv}` | Phòng, bạn cùng phòng, hóa đơn | Admin hoặc chính sinh viên |
 | `GET`, `POST /api/repairs` | Xem, gửi yêu cầu sửa chữa | Admin hoặc chính sinh viên |
 | `/api/repairs/admin`, `/{id}/status` | Quản lý yêu cầu sửa chữa | Admin |
 
 ## Cài đặt
 
-Cần JDK 17 trở lên và MySQL 8.
+Cần JDK 17 trở lên và MySQL 8. MariaDB 10.4 đi kèm XAMPP cũng chạy được.
 
 1. Tạo database và bảng:
 
@@ -61,8 +81,14 @@ Cần JDK 17 trở lên và MySQL 8.
    mysql -u root -p --default-character-set=utf8mb4 ql_ky_tuc_xa -e "source db/sample-data.sql"
    ```
 
-   Nếu đã có database từ phiên bản cũ, chỉ cần chạy `db/upgrade-password.sql`.
-   Mật khẩu cũ được băm tự động ở lần khởi động kế tiếp (nên sao lưu database trước).
+   Dùng XAMPP: tạo database trong phpMyAdmin rồi **Import** lần lượt hai file trên.
+
+   **Nâng cấp database cũ** (sao lưu trước):
+
+   - Chạy `db/upgrade-invoice-shares.sql`. Hóa đơn cũ giữ nguyên cho cả phòng, không chia lại.
+   - Chỉ khi cột `tai_khoan.password` ngắn hơn 60 ký tự mới cần chạy `db/upgrade-password.sql`.
+   - Lần khởi động kế tiếp sẽ băm mật khẩu cũ và tạo tài khoản cho sinh viên chưa có
+     (vài trăm sinh viên mất khoảng nửa phút).
 
 2. Đặt biến môi trường (PowerShell):
 
@@ -73,12 +99,15 @@ Cần JDK 17 trở lên và MySQL 8.
    ```
 
    `APP_ADMIN_PASSWORD` chỉ dùng để tạo tài khoản `admin` khi database chưa có quản trị viên.
+   `root` không có mật khẩu (mặc định của XAMPP) thì bỏ qua `DB_PASSWORD`.
 
 3. Chạy:
 
    ```powershell
    .\mvnw.cmd spring-boot:run
    ```
+
+   Đã cài Maven thì có thể dùng `mvn spring-boot:run`.
 
    Mở <http://localhost:8081>.
 
@@ -93,4 +122,6 @@ Test dùng database H2 trong bộ nhớ, không cần MySQL.
 ## Hạn chế hiện tại
 
 - Yêu cầu sửa chữa lưu trong file `data/repair-requests.json`, chưa chuyển sang MySQL.
-- Đăng nhập và đăng ký chưa giới hạn số lần thử.
+- Đăng nhập chưa giới hạn số lần thử.
+- Tài khoản chưa đổi mật khẩu vẫn có thể bị người biết MSV đăng nhập và đặt mật khẩu trước.
+- Chưa có chức năng quản trị viên đặt lại mật khẩu.

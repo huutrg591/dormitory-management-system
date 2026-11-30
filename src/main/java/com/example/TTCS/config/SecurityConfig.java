@@ -28,12 +28,12 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                         .csrfTokenRequestHandler(csrfHandler))
-                // Các request "authenticated" bên dưới còn được kiểm tra chủ sở hữu trong controller.
+                // Request của sinh viên còn được kiểm tra chủ sở hữu trong controller.
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/student-portal/*", "/api/repairs").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/api/repairs").authenticated()
-                        .requestMatchers(HttpMethod.PUT, "/api/students/*").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/student-portal/*", "/api/repairs").hasAnyRole("ADMIN", "STUDENT")
+                        .requestMatchers(HttpMethod.POST, "/api/repairs").hasAnyRole("ADMIN", "STUDENT")
+                        .requestMatchers(HttpMethod.PUT, "/api/students/*").hasAnyRole("ADMIN", "STUDENT")
                         .requestMatchers("/api/**").hasRole("ADMIN")
                         .anyRequest().permitAll())
                 .exceptionHandling(errors -> errors

@@ -50,6 +50,15 @@ public class InvoiceController {
         }
     }
 
+    @PutMapping("/{invoiceId}/shares/{msv}/pay")
+    public ResponseEntity<?> markSharePaid(@PathVariable Integer invoiceId, @PathVariable String msv) {
+        try {
+            return ResponseEntity.ok(invoiceService.markSharePaid(invoiceId, msv));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
+
     @PutMapping("/{invoiceId}/pay")
     public ResponseEntity<?> markAsPaid(
             @PathVariable Integer invoiceId) {

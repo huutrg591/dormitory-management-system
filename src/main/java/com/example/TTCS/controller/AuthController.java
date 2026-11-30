@@ -1,9 +1,7 @@
 package com.example.TTCS.controller;
 
 import com.example.TTCS.model.Account;
-import com.example.TTCS.model.Student;
 import com.example.TTCS.repository.AccountRepository;
-import com.example.TTCS.repository.StudentRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -16,6 +14,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,13 +34,12 @@ public class AuthController {
     private AccountRepository accountRepository;
 
     @Autowired
-    private StudentRepository studentRepository;
-
-    @Autowired
     private AuthenticationManager authenticationManager;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    private static final String CHANGE_ROLE = "ROLE_PASSWORD_CHANGE";
 
     private final HttpSessionSecurityContextRepository contextRepository = new HttpSessionSecurityContextRepository();
 
@@ -49,24 +47,30 @@ public class AuthController {
     public ResponseEntity<?> login(@RequestBody Account loginRequest,
                                    HttpServletRequest request,
                                    HttpServletResponse response) {
-        Authentication user;
-        try {
-            user = authenticationManager.authenticate(UsernamePasswordAuthenticationToken
-                    .unauthenticated(loginRequest.getUsername(), loginRequest.getPassword()));
-        } catch (AuthenticationException e) {
+        String username = loginRequest.getUsername();
+        String password = loginRequest.getPassword();
+        Authentication user = authenticate(username, password);
+        if (user == null) {
+            // Mật khẩu ban đầu là MSV nên được gõ hoa hay thường đều được.
+            String stored = accountRepository.findByUsernameIgnoreCase(username)
+                    .map(Account::getUsername)
+                    .filter(name -> name.equalsIgnoreCase(password))
+                    .orElse(null);
+            user = stored == null ? null : authenticate(stored, stored);
+        }
+        if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Sai tài khoản hoặc mật khẩu!");
         }
 
-        // Đổi session id sau đăng nhập để chống session fixation.
-        request.getSession();
-        request.changeSessionId();
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(user);
-        contextRepository.saveContext(context, request, response);
+        // Mật khẩu còn trùng MSV: chỉ cấp quyền đổi mật khẩu, chưa xem được dữ liệu.
+        boolean mustChange = "student".equals(roleOf(user))
+                && user.getName().equalsIgnoreCase(password);
+        startSession(mustChange ? withRole(user.getName(), CHANGE_ROLE) : user, request, response);
 
-        String role = user.getAuthorities().iterator().next().getAuthority()
-                .replace("ROLE_", "").toLowerCase(Locale.ROOT);
-        return ResponseEntity.ok(Map.of("username", user.getName(), "role", role));
+        return ResponseEntity.ok(Map.of(
+                "username", user.getName(),
+                "role", roleOf(user),
+                "mustChangePassword", mustChange));
     }
 
     @PostMapping("/logout")
@@ -79,15 +83,24 @@ public class AuthController {
         return ResponseEntity.ok(Map.of("message", "Đã đăng xuất."));
     }
 
-    // shortcut: xác minh bằng ngày sinh và chưa giới hạn số lần thử; khi chạy thật cần mã mời hoặc OTP.
-    @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody Map<String, String> payload) {
-        String msv = payload.getOrDefault("msv", "").trim();
-        String ngaySinh = payload.getOrDefault("ngaySinh", "").trim();
-        String password = payload.getOrDefault("password", "");
+    @PostMapping("/change-password")
+    public ResponseEntity<?> changePassword(@RequestBody Map<String, String> payload,
+                                            Authentication user,
+                                            HttpServletRequest request,
+                                            HttpServletResponse response) {
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Bạn cần đăng nhập."));
+        }
+        Account account = accountRepository.findById(user.getName()).orElseThrow();
+        String password = payload.getOrDefault("newPassword", "");
 
-        if (msv.isBlank() || ngaySinh.isBlank()) {
-            return badRequest("MSV và ngày sinh không được để trống.");
+        String oldPassword = payload.getOrDefault("oldPassword", "");
+        if (oldPassword.equalsIgnoreCase(account.getUsername())
+                && passwordEncoder.matches(account.getUsername(), account.getPassword())) {
+            oldPassword = account.getUsername();
+        }
+        if (!passwordEncoder.matches(oldPassword, account.getPassword())) {
+            return badRequest("Mật khẩu hiện tại không đúng.");
         }
         if (password.length() < 6) {
             return badRequest("Mật khẩu phải có ít nhất 6 ký tự.");
@@ -96,31 +109,47 @@ public class AuthController {
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
             return badRequest("Mật khẩu quá dài (tối đa 72 byte).");
         }
+        if (password.equalsIgnoreCase(account.getUsername())) {
+            return badRequest("Mật khẩu mới không được trùng tên đăng nhập.");
+        }
         if (!password.equals(payload.getOrDefault("confirmPassword", ""))) {
             return badRequest("Mật khẩu xác nhận không khớp.");
         }
 
-        Student student = studentRepository.findById(msv)
-                .filter(s -> ngaySinh.equals(s.getNgaySinh()))
-                .orElse(null);
-        if (student == null) {
-            return badRequest("MSV hoặc ngày sinh không khớp hồ sơ. Vui lòng liên hệ quản lý ký túc xá.");
-        }
-        if (accountRepository.existsById(student.getMsv())) {
-            return badRequest("Tài khoản đã tồn tại, vui lòng đăng nhập.");
-        }
-
-        Account account = new Account();
-        account.setUsername(student.getMsv());
         account.setPassword(passwordEncoder.encode(password));
-        account.setRole("student");
         accountRepository.save(account);
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
-                "message", "Đăng ký tài khoản thành công.",
-                "username", account.getUsername(),
-                "role", "student"
-        ));
+        String role = account.getRole().toUpperCase(Locale.ROOT);
+        startSession(withRole(user.getName(), "ROLE_" + role), request, response);
+        return ResponseEntity.ok(Map.of("username", user.getName(), "role", role.toLowerCase(Locale.ROOT)));
+    }
+
+    private Authentication authenticate(String username, String password) {
+        try {
+            return authenticationManager.authenticate(
+                    UsernamePasswordAuthenticationToken.unauthenticated(username, password));
+        } catch (AuthenticationException e) {
+            return null;
+        }
+    }
+
+    private Authentication withRole(String username, String role) {
+        return UsernamePasswordAuthenticationToken.authenticated(
+                username, null, AuthorityUtils.createAuthorityList(role));
+    }
+
+    private String roleOf(Authentication user) {
+        return user.getAuthorities().iterator().next().getAuthority()
+                .replace("ROLE_", "").toLowerCase(Locale.ROOT);
+    }
+
+    // Đổi session id mỗi khi quyền thay đổi để chống session fixation.
+    private void startSession(Authentication user, HttpServletRequest request, HttpServletResponse response) {
+        request.getSession();
+        request.changeSessionId();
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(user);
+        contextRepository.saveContext(context, request, response);
     }
 
     private ResponseEntity<?> badRequest(String message) {

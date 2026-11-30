@@ -41,3 +41,13 @@ CREATE TABLE IF NOT EXISTS hoa_don (
     UNIQUE (id_phong, thang_nam),
     FOREIGN KEY (id_phong) REFERENCES phong (id_phong)
 );
+
+CREATE TABLE IF NOT EXISTS phan_hoa_don (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    id_hoa_don INT         NOT NULL,
+    msv        VARCHAR(30) NOT NULL,
+    so_tien    BIGINT      NOT NULL,
+    da_dong    BOOLEAN     NOT NULL DEFAULT FALSE,
+    UNIQUE (id_hoa_don, msv),
+    FOREIGN KEY (id_hoa_don) REFERENCES hoa_don (id_hoa_don)
+);

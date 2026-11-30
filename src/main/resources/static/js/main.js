@@ -512,6 +512,7 @@ function renderAdminInvoiceTable(items) {
         return;
     }
 
+    items = [...items].sort(newestInvoiceFirst);
     tbody.innerHTML = "";
     if (!items.length) {
         tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">Chưa có hóa đơn nào.</td></tr>';
@@ -522,7 +523,7 @@ function renderAdminInvoiceTable(items) {
         const soDien = (invoice.chiSoDienMoi || 0) - (invoice.chiSoDienCu || 0);
         const soNuoc = (invoice.chiSoNuocMoi || 0) - (invoice.chiSoNuocCu || 0);
         const trangThai = invoice.trangThai || "Chưa thanh toán";
-        const daDong = trangThai.toLowerCase().includes("đã") || trangThai.toLowerCase().includes("da");
+        const daDong = isInvoicePaid(invoice);
 
         tbody.innerHTML += `
             <tr>
@@ -533,7 +534,7 @@ function renderAdminInvoiceTable(items) {
                 <td>${soNuoc} m³</td>
                 <td style="font-weight:700;">${formatCurrency(invoice.tongTien || 0)}</td>
                 <td><span class="status-pill ${daDong ? "status-success" : "status-danger"}">${escapeHtml(trangThai)}</span></td>
-                <td>${daDong ? "-" : `<button class="btn btn-primary btn-small" type="button" onclick="payInvoice(${Number(invoice.idHoaDon)})">Xác nhận đã đóng</button>`}</td>
+                <td>${renderShareActions(invoice)}</td>
             </tr>
         `;
     });
@@ -594,6 +595,7 @@ function setDefaultInvoiceMonth() {
     }
 
     const date = new Date();
+    date.setDate(1);
     date.setMonth(date.getMonth() - 1);
     monthInput.value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
@@ -805,35 +807,82 @@ function renderRoommates(student, roomMates) {
 }
 
 function renderInvoices(invoices) {
-    const tbody = document.getElementById("invoice-table-body");
+    // Hóa đơn cả phòng đã đóng đủ thì chuyển xuống lịch sử.
+    const sorted = [...invoices].sort(newestInvoiceFirst);
+    const paid = sorted.filter(isInvoicePaid);
+    const open = sorted.filter((invoice) => !isInvoicePaid(invoice));
+    renderInvoiceRows("invoice-table-body", open, "Bạn không có hóa đơn cần đóng.");
+    renderInvoiceRows("invoice-history-body", paid, "Chưa có hóa đơn nào đã đóng.");
+}
+
+function newestInvoiceFirst(a, b) {
+    const key = (invoice) => String(invoice.thangNam || "").split("/").reverse().join("");
+    return key(b).localeCompare(key(a)) || String(a.idPhong || "").localeCompare(String(b.idPhong || ""));
+}
+
+function isInvoicePaid(invoice) {
+    return invoice.paid === true;
+}
+
+function renderInvoiceRows(bodyId, invoices, emptyText) {
+    const tbody = document.getElementById(bodyId);
     if (!tbody) {
         return;
     }
 
-    tbody.innerHTML = "";
-
     if (!invoices.length) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Chưa có hóa đơn cho phòng hiện tại.</td></tr>';
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;">${escapeHtml(emptyText)}</td></tr>`;
         return;
     }
 
-    invoices.forEach((invoice) => {
+    const msv = (currentStudentPortalData?.student?.msv || "").toLowerCase();
+    tbody.innerHTML = invoices.map((invoice) => {
         const soDien = (invoice.chiSoDienMoi || 0) - (invoice.chiSoDienCu || 0);
         const soNuoc = (invoice.chiSoNuocMoi || 0) - (invoice.chiSoNuocCu || 0);
-        const trangThai = invoice.trangThai || "Chưa thanh toán";
-        const daDong = trangThai.toLowerCase().includes("đã") || trangThai.toLowerCase().includes("da");
+        const shares = Array.isArray(invoice.shares) ? invoice.shares : [];
+        const mine = shares.find((share) => String(share.msv).toLowerCase() === msv);
+        const done = isInvoicePaid(invoice) || Boolean(mine?.daDong);
+        let status = invoice.trangThai || "Chưa thanh toán";
+        if (!isInvoicePaid(invoice) && mine) {
+            const count = shares.filter((share) => share.daDong).length;
+            status = `${mine.daDong ? "Bạn đã đóng" : "Bạn chưa đóng"} (${count}/${shares.length} người)`;
+        }
 
-        tbody.innerHTML += `
+        return `
             <tr>
                 <td>${escapeHtml(invoice.thangNam || "")}</td>
                 <td>${soDien}</td>
                 <td>${soNuoc}</td>
-                <td style="font-weight:700; color:${daDong ? "var(--text-main)" : "var(--danger)"};">${formatCurrency(invoice.tongTien || 0)}</td>
-                <td><span class="status-pill ${daDong ? "status-success" : "status-danger"}">${escapeHtml(trangThai)}</span></td>
-                <td>${daDong ? "-" : "Nộp tại ban quản lý"}</td>
+                <td>${formatCurrency(invoice.tongTien || 0)}</td>
+                <td style="font-weight:700; color:${done ? "var(--text-main)" : "var(--danger)"};">${mine ? formatCurrency(mine.soTien) : "Chưa chia"}</td>
+                <td><span class="status-pill ${done ? "status-success" : "status-danger"}">${escapeHtml(status)}</span></td>
             </tr>
         `;
-    });
+    }).join("");
+}
+
+function renderShareActions(invoice) {
+    if (isInvoicePaid(invoice)) {
+        return "-";
+    }
+
+    const id = Number(invoice.idHoaDon);
+    const shares = Array.isArray(invoice.shares) ? invoice.shares : [];
+    if (!shares.length) {
+        return `<button class="btn btn-primary btn-small" type="button" onclick="payInvoice(${id})">Xác nhận đã đóng</button>`;
+    }
+
+    const buttons = shares.map((share) => share.daDong
+        ? `<span class="status-pill status-success">${escapeHtml(share.msv)} đã đóng</span>`
+        : `<button class="btn btn-primary btn-small" type="button" data-msv="${escapeHtml(share.msv)}" onclick="payShare(${id}, this.dataset.msv)">Xác nhận ${escapeHtml(share.msv)}: ${formatCurrency(share.soTien)}</button>`);
+    return `<div style="display:flex; gap:8px; flex-wrap:wrap;">${buttons.join("")}</div>`;
+}
+
+function payShare(invoiceId, msv) {
+    if (!window.confirm(`Xác nhận sinh viên ${msv} đã đóng tiền?`)) {
+        return;
+    }
+    confirmPayment(`${API_BASE}/invoices/${invoiceId}/shares/${encodeURIComponent(msv)}/pay`);
 }
 
 function loadRepairHistory() {
@@ -925,14 +974,17 @@ function submitRepairRequest(event) {
 }
 
 function payInvoice(invoiceId) {
-    apiFetch(`${API_BASE}/invoices/${invoiceId}/pay`, { method: "PUT" })
+    confirmPayment(`${API_BASE}/invoices/${invoiceId}/pay`);
+}
+
+function confirmPayment(url) {
+    apiFetch(url, { method: "PUT" })
         .then(async (response) => {
             const body = await response.json();
             if (!response.ok) {
                 throw new Error(body.message || "Thanh toán thất bại.");
             }
             loadAdminInvoices();
-            alert("Đã cập nhật trạng thái thanh toán.");
         })
         .catch((error) => {
             console.error(error);
