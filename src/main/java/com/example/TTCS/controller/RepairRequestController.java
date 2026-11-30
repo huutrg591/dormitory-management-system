@@ -1,9 +1,11 @@
 package com.example.TTCS.controller;
 
+import com.example.TTCS.config.Access;
 import com.example.TTCS.model.RepairRequest;
 import com.example.TTCS.service.RepairRequestService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -11,14 +13,14 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/repairs")
-@CrossOrigin(origins = "*")
 public class RepairRequestController {
 
     @Autowired
     private RepairRequestService repairRequestService;
 
     @GetMapping
-    public ResponseEntity<List<RepairRequest>> getByStudent(@RequestParam String msv) {
+    public ResponseEntity<List<RepairRequest>> getByStudent(@RequestParam String msv, Authentication user) {
+        Access.requireSelfOrAdmin(user, msv);
         return ResponseEntity.ok(repairRequestService.getByMsv(msv));
     }
 
@@ -28,7 +30,8 @@ public class RepairRequestController {
     }
 
     @PostMapping
-    public ResponseEntity<?> create(@RequestBody Map<String, String> payload) {
+    public ResponseEntity<?> create(@RequestBody Map<String, String> payload, Authentication user) {
+        Access.requireSelfOrAdmin(user, payload.getOrDefault("msv", ""));
         try {
             RepairRequest request = repairRequestService.create(
                     payload.getOrDefault("msv", ""),

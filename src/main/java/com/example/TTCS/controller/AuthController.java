@@ -1,118 +1,158 @@
 package com.example.TTCS.controller;
 
 import com.example.TTCS.model.Account;
-import com.example.TTCS.model.Student;
 import com.example.TTCS.repository.AccountRepository;
-import com.example.TTCS.repository.StudentRepository;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/auth")
-@CrossOrigin(origins = "*")
 public class AuthController {
 
     @Autowired
     private AccountRepository accountRepository;
 
     @Autowired
-    private StudentRepository studentRepository;
+    private AuthenticationManager authenticationManager;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    private static final String CHANGE_ROLE = "ROLE_PASSWORD_CHANGE";
+
+    private final HttpSessionSecurityContextRepository contextRepository = new HttpSessionSecurityContextRepository();
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody Account loginRequest) {
-        Account account = accountRepository.findById(loginRequest.getUsername()).orElse(null);
-
-        if (account != null && account.getPassword().equals(loginRequest.getPassword())) {
-            String normalizedRole = account.getRole() == null
-                    ? ""
-                    : account.getRole().toLowerCase(Locale.ROOT);
-            String portalMsv = resolvePortalMsv(account.getUsername(), normalizedRole);
-
-            return ResponseEntity.ok(Map.of(
-                    "username", account.getUsername(),
-                    "role", normalizedRole,
-                    "portalMsv", portalMsv
-            ));
+    public ResponseEntity<?> login(@RequestBody Account loginRequest,
+                                   HttpServletRequest request,
+                                   HttpServletResponse response) {
+        String username = loginRequest.getUsername();
+        String password = loginRequest.getPassword();
+        Authentication user = authenticate(username, password);
+        if (user == null) {
+            // Mật khẩu ban đầu là MSV nên được gõ hoa hay thường đều được.
+            String stored = accountRepository.findByUsernameIgnoreCase(username)
+                    .map(Account::getUsername)
+                    .filter(name -> name.equalsIgnoreCase(password))
+                    .orElse(null);
+            user = stored == null ? null : authenticate(stored, stored);
+        }
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Sai tài khoản hoặc mật khẩu!");
         }
 
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body("Sai tài khoản hoặc mật khẩu!");
+        // Mật khẩu còn trùng MSV: chỉ cấp quyền đổi mật khẩu, chưa xem được dữ liệu.
+        boolean mustChange = "student".equals(roleOf(user))
+                && user.getName().equalsIgnoreCase(password);
+        startSession(mustChange ? withRole(user.getName(), CHANGE_ROLE) : user, request, response);
+
+        return ResponseEntity.ok(Map.of(
+                "username", user.getName(),
+                "role", roleOf(user),
+                "mustChangePassword", mustChange));
     }
 
-    @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody Map<String, String> payload) {
+    @PostMapping("/logout")
+    public ResponseEntity<?> logout(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null) {
+            session.invalidate();
+        }
+        SecurityContextHolder.clearContext();
+        return ResponseEntity.ok(Map.of("message", "Đã đăng xuất."));
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<?> changePassword(@RequestBody Map<String, String> payload,
+                                            Authentication user,
+                                            HttpServletRequest request,
+                                            HttpServletResponse response) {
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Bạn cần đăng nhập."));
+        }
+        Account account = accountRepository.findById(user.getName()).orElseThrow();
+        String password = payload.getOrDefault("newPassword", "");
+
+        String oldPassword = payload.getOrDefault("oldPassword", "");
+        if (oldPassword.equalsIgnoreCase(account.getUsername())
+                && passwordEncoder.matches(account.getUsername(), account.getPassword())) {
+            oldPassword = account.getUsername();
+        }
+        if (!passwordEncoder.matches(oldPassword, account.getPassword())) {
+            return badRequest("Mật khẩu hiện tại không đúng.");
+        }
+        if (password.length() < 6) {
+            return badRequest("Mật khẩu phải có ít nhất 6 ký tự.");
+        }
+        // BCrypt chỉ dùng 72 byte đầu.
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            return badRequest("Mật khẩu quá dài (tối đa 72 byte).");
+        }
+        if (password.equalsIgnoreCase(account.getUsername())) {
+            return badRequest("Mật khẩu mới không được trùng tên đăng nhập.");
+        }
+        if (!password.equals(payload.getOrDefault("confirmPassword", ""))) {
+            return badRequest("Mật khẩu xác nhận không khớp.");
+        }
+
+        account.setPassword(passwordEncoder.encode(password));
+        accountRepository.save(account);
+
+        String role = account.getRole().toUpperCase(Locale.ROOT);
+        startSession(withRole(user.getName(), "ROLE_" + role), request, response);
+        return ResponseEntity.ok(Map.of("username", user.getName(), "role", role.toLowerCase(Locale.ROOT)));
+    }
+
+    private Authentication authenticate(String username, String password) {
         try {
-            String msv = payload.getOrDefault("msv", "").trim();
-            String password = payload.getOrDefault("password", "");
-            String confirmPassword = payload.getOrDefault("confirmPassword", "");
-
-            if (msv.isBlank()) {
-                return ResponseEntity.badRequest().body(Map.of("message", "MSV không được để trống."));
-            }
-            if (password.isBlank()) {
-                return ResponseEntity.badRequest().body(Map.of("message", "Mật khẩu không được để trống."));
-            }
-            if (!password.equals(confirmPassword)) {
-                return ResponseEntity.badRequest().body(Map.of("message", "Mật khẩu xác nhận không khớp."));
-            }
-            if (password.length() < 6) {
-                return ResponseEntity.badRequest().body(Map.of("message", "Mật khẩu phải có ít nhất 6 ký tự."));
-            }
-            if (accountRepository.existsById(msv)) {
-                return ResponseEntity.badRequest().body(Map.of("message", "Tài khoản đã tồn tại, vui lòng đăng nhập."));
-            }
-
-            ensureStudentProfile(msv);
-
-            Account account = new Account();
-            account.setUsername(msv);
-            account.setPassword(password);
-            account.setRole("student");
-            accountRepository.save(account);
-
-            return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
-                    "message", "Đăng ký tài khoản thành công.",
-                    "username", account.getUsername(),
-                    "role", "student"
-            ));
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("message", "Không thể tạo tài khoản lúc này."));
+            return authenticationManager.authenticate(
+                    UsernamePasswordAuthenticationToken.unauthenticated(username, password));
+        } catch (AuthenticationException e) {
+            return null;
         }
     }
 
-    private String resolvePortalMsv(String username, String role) {
-        if (!"student".equals(role)) {
-            return username;
-        }
-
-        return studentRepository.findById(username)
-                .map(student -> student.getMsv())
-                .or(() -> studentRepository.findFirstByOrderByMsvAsc().map(student -> student.getMsv()))
-                .orElse(username);
+    private Authentication withRole(String username, String role) {
+        return UsernamePasswordAuthenticationToken.authenticated(
+                username, null, AuthorityUtils.createAuthorityList(role));
     }
 
-    private void ensureStudentProfile(String msv) {
-        if (studentRepository.existsById(msv)) {
-            return;
-        }
+    private String roleOf(Authentication user) {
+        return user.getAuthorities().iterator().next().getAuthority()
+                .replace("ROLE_", "").toLowerCase(Locale.ROOT);
+    }
 
-        Student student = new Student();
-        student.setMsv(msv);
-        student.setHoTen("Sinh viên " + msv);
-        student.setNgaySinh("");
-        student.setGioiTinh("Chưa cập nhật");
-        student.setSdt("");
-        student.setQueQuan("Tài khoản test");
-        studentRepository.save(student);
+    // Đổi session id mỗi khi quyền thay đổi để chống session fixation.
+    private void startSession(Authentication user, HttpServletRequest request, HttpServletResponse response) {
+        request.getSession();
+        request.changeSessionId();
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(user);
+        contextRepository.saveContext(context, request, response);
+    }
+
+    private ResponseEntity<?> badRequest(String message) {
+        return ResponseEntity.badRequest().body(Map.of("message", message));
     }
 }

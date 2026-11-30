@@ -1,0 +1,8 @@
+target/
+.idea/
+*.iml
+.vscode/
+*.log
+# dữ liệu lúc chạy
+data/
+.env

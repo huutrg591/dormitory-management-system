@@ -20,6 +20,9 @@ public class StudentService {
     @Autowired
     private PhongRepository phongRepository;
 
+    @Autowired
+    private AccountService accountService;
+
     @Transactional
     public void saveStudent(Map<String, Object> payload) {
 
@@ -75,6 +78,7 @@ if (studentRepository.existsById(student.getMsv())) {
 student.setIdPhong(roomId);
 
 studentRepository.save(student);
+accountService.createStudentAccount(student.getMsv());
 
 updateRoomOccupancy(roomId, 1);
     }

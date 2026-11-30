@@ -1,5 +1,0 @@
-# Created at 2026-05-16T10:26:51.285
-Boot Manifest-JAR contains absolute paths in classpath 'D:\TTCS new\TTCS\backend\target\test-classes'
-Hint: <argLine>-Djdk.net.URLClassPath.disableClassPathURLCheck=true</argLine>
-'other' has different root
-

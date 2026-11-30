@@ -11,7 +11,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/invoices")
-@CrossOrigin(origins = "*")
 public class InvoiceController {
 
     @Autowired
@@ -48,6 +47,15 @@ public class InvoiceController {
                             "message",
                             e.getMessage()
                     ));
+        }
+    }
+
+    @PutMapping("/{invoiceId}/shares/{msv}/pay")
+    public ResponseEntity<?> markSharePaid(@PathVariable Integer invoiceId, @PathVariable String msv) {
+        try {
+            return ResponseEntity.ok(invoiceService.markSharePaid(invoiceId, msv));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
     }
 

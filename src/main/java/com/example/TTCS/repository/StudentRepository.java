@@ -89,5 +89,5 @@ public interface StudentRepository extends JpaRepository<Student, String> {
             @Param("roomId") String roomId
     );
 
-    Optional<Student> findFirstByOrderByMsvAsc();
+    List<Student> findByIdPhongOrderByMsvAsc(String idPhong);
 }

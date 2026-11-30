@@ -30,9 +30,7 @@ public class StudentPortalService {
                 ? Collections.emptyList()
                 : studentRepository.findRoommatesByRoomId(roomId);
 
-        List<HoaDon> invoices = roomId == null || roomId.isBlank()
-                ? Collections.emptyList()
-                : hoaDonRepository.findByIdPhongOrderByThangNamDesc(roomId);
+        List<HoaDon> invoices = hoaDonRepository.findForStudent(student.getMsv(), roomId);
 
         return new StudentPortalResponse(student, roommates, invoices);
     }

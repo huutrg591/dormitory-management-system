@@ -61,7 +61,7 @@ function initStudentPage() {
 
     bindProtectedPageGuard("student");
     bindStudentInteractions();
-    loadStudentPortal(session.portalMsv || session.username);
+    loadStudentPortal(session.username);
 }
 
 function getCurrentSession() {
@@ -75,9 +75,9 @@ function getCurrentSession() {
 function fetchStudents() {
     const filterElement = document.getElementById("filter-toa");
     const toaSelected = filterElement ? filterElement.value : "";
-    const url = toaSelected ? `${API_BASE}/students?toa=${toaSelected}` : `${API_BASE}/students`;
+    const url = toaSelected ? `${API_BASE}/students?toa=${encodeURIComponent(toaSelected)}` : `${API_BASE}/students`;
 
-    fetch(url)
+    apiFetch(url)
         .then((response) => response.json())
         .then((data) => {
             allStudents = data;
@@ -113,19 +113,19 @@ function renderStudentTable(data) {
         const sdt = student.sdt || "";
 
         const toaBadge = toa.includes("B1") || toa.includes("B2")
-            ? `<span style="color: #3b82f6; font-weight: 700;">${toa}</span>`
-            : `<span style="color: #ec4899; font-weight: 700;">${toa}</span>`;
+            ? `<span style="color: #3b82f6; font-weight: 700;">${escapeHtml(toa)}</span>`
+            : `<span style="color: #ec4899; font-weight: 700;">${escapeHtml(toa)}</span>`;
 
         const tr = document.createElement("tr");
         tr.innerHTML = `
-            <td><strong>${msv}</strong></td>
-            <td>${ten}</td>
+            <td><strong>${escapeHtml(msv)}</strong></td>
+            <td>${escapeHtml(ten)}</td>
             <td>${toaBadge}</td>
-            <td><span style="background: #f1f5f9; padding: 4px 8px; border-radius: 4px; font-weight: 700; border: 1px solid #cbd5e1;">${phong}</span></td>
-            <td>${gt}</td>
-            <td>${sdt}</td>
+            <td><span style="background: #f1f5f9; padding: 4px 8px; border-radius: 4px; font-weight: 700; border: 1px solid #cbd5e1;">${escapeHtml(phong)}</span></td>
+            <td>${escapeHtml(gt)}</td>
+            <td>${escapeHtml(sdt)}</td>
             <td>
-                <button class="action-btn edit-btn" onclick="openEditForm('${msv}')">
+                <button class="action-btn edit-btn" data-id="${escapeHtml(msv)}" onclick="openEditForm(this.dataset.id)">
                     <i class="fa-solid fa-pen"></i>
                 </button>
             </td>
@@ -254,7 +254,7 @@ function submitStudentForm(event) {
     const method = isEditMode ? "PUT" : "POST";
     const url = isEditMode ? `${API_BASE}/students/${encodeURIComponent(payload.msv)}` : `${API_BASE}/students`;
 
-    fetch(url, {
+    apiFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -282,9 +282,11 @@ function logout() {
         return;
     }
 
-    localStorage.removeItem("userSession");
-    sessionStorage.setItem("authMessage", "Bạn cần đăng nhập để tiếp tục.");
-    window.location.replace("login.html");
+    apiFetch(`${API_BASE}/auth/logout`, { method: "POST" }).finally(() => {
+        localStorage.removeItem("userSession");
+        sessionStorage.setItem("authMessage", "Bạn cần đăng nhập để tiếp tục.");
+        window.location.replace("login.html");
+    });
 }
 
 function manageRooms(buildingId) {
@@ -299,7 +301,7 @@ function manageRooms(buildingId) {
 
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Đang tải...</td></tr>';
 
-    fetch(`${API_BASE}/rooms?toa=${buildingId}`)
+    apiFetch(`${API_BASE}/rooms?toa=${encodeURIComponent(buildingId)}`)
         .then((response) => response.json())
         .then((rooms) => {
             tbody.innerHTML = "";
@@ -321,15 +323,15 @@ function manageRooms(buildingId) {
                 const statusClass = trangThai.toLowerCase().includes("đầy") || trangThai.toLowerCase().includes("day") ? "status-danger" : "status-success";
                 tbody.innerHTML += `
                     <tr>
-                        <td><strong>${id}</strong></td>
-                        <td>${loai}</td>
-                        <td>${sucChua}</td>
-                        <td>${dangO}</td>
-                        <td><span class="status-pill ${statusClass}">${trangThai}</span></td>
+                        <td><strong>${escapeHtml(id)}</strong></td>
+                        <td>${escapeHtml(loai)}</td>
+                        <td>${escapeHtml(sucChua)}</td>
+                        <td>${escapeHtml(dangO)}</td>
+                        <td><span class="status-pill ${statusClass}">${escapeHtml(trangThai)}</span></td>
                         <td>
                             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                                <button class="btn btn-secondary btn-small" onclick="filterByRoom('${id}')">Xem sinh viên</button>
-                                <button class="btn btn-primary btn-small" onclick="openInvoiceFormForRoom('${id}')">Lập hóa đơn</button>
+                                <button class="btn btn-secondary btn-small" data-id="${escapeHtml(id)}" onclick="filterByRoom(this.dataset.id)">Xem sinh viên</button>
+                                <button class="btn btn-primary btn-small" data-id="${escapeHtml(id)}" onclick="openInvoiceFormForRoom(this.dataset.id)">Lập hóa đơn</button>
                             </div>
                         </td>
                     </tr>
@@ -351,7 +353,7 @@ function filterByRoom(roomId) {
     }
 
     showSection("list-section");
-    fetch(`${API_BASE}/students?phong=${roomId}`)
+    apiFetch(`${API_BASE}/students?phong=${encodeURIComponent(roomId)}`)
         .then((response) => response.json())
         .then((data) => {
             allStudents = data;
@@ -375,7 +377,7 @@ function loadAdminRepairs() {
 
     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">Đang tải...</td></tr>';
 
-    fetch(url)
+    apiFetch(url)
         .then((response) => response.json())
         .then((items) => {
             allRepairs = Array.isArray(items) ? items : [];
@@ -430,12 +432,12 @@ function renderAdminRepairTable(items) {
 
         tbody.innerHTML += `
             <tr>
-                <td><strong>#${item.id ?? ""}</strong></td>
-                <td>${item.msv || ""}</td>
-                <td>${item.roomId || "--"}</td>
-                <td>${item.category || "Khác"}</td>
-                <td style="max-width: 320px;">${item.description || ""}</td>
-                <td>${item.createdAt || ""}</td>
+                <td><strong>#${escapeHtml(item.id ?? "")}</strong></td>
+                <td>${escapeHtml(item.msv || "")}</td>
+                <td>${escapeHtml(item.roomId || "--")}</td>
+                <td>${escapeHtml(item.category || "Khác")}</td>
+                <td style="max-width: 320px;">${escapeHtml(item.description || "")}</td>
+                <td>${escapeHtml(item.createdAt || "")}</td>
                 <td><span class="status-pill ${statusClass}">${formatRepairStatus(status)}</span></td>
                 <td>${renderRepairActions(item.id, status)}</td>
             </tr>
@@ -467,7 +469,7 @@ function createRepairActionButton(id, nextStatus, label, className) {
 }
 
 function updateRepairStatus(id, status) {
-    fetch(`${API_BASE}/repairs/${id}/status`, {
+    apiFetch(`${API_BASE}/repairs/${id}/status`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status })
@@ -491,16 +493,16 @@ function loadAdminInvoices() {
         return;
     }
 
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Đang tải...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">Đang tải...</td></tr>';
 
-    fetch(`${API_BASE}/invoices`)
+    apiFetch(`${API_BASE}/invoices`)
         .then((response) => response.json())
         .then((items) => {
             renderAdminInvoiceTable(Array.isArray(items) ? items : []);
         })
         .catch((error) => {
             console.error(error);
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#ef4444;">Không tải được danh sách hóa đơn.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#ef4444;">Không tải được danh sách hóa đơn.</td></tr>';
         });
 }
 
@@ -510,9 +512,10 @@ function renderAdminInvoiceTable(items) {
         return;
     }
 
+    items = [...items].sort(newestInvoiceFirst);
     tbody.innerHTML = "";
     if (!items.length) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Chưa có hóa đơn nào.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">Chưa có hóa đơn nào.</td></tr>';
         return;
     }
 
@@ -520,17 +523,18 @@ function renderAdminInvoiceTable(items) {
         const soDien = (invoice.chiSoDienMoi || 0) - (invoice.chiSoDienCu || 0);
         const soNuoc = (invoice.chiSoNuocMoi || 0) - (invoice.chiSoNuocCu || 0);
         const trangThai = invoice.trangThai || "Chưa thanh toán";
-        const daDong = trangThai.toLowerCase().includes("đã") || trangThai.toLowerCase().includes("da");
+        const daDong = isInvoicePaid(invoice);
 
         tbody.innerHTML += `
             <tr>
-                <td><strong>#${invoice.idHoaDon || ""}</strong></td>
-                <td>${invoice.idPhong || ""}</td>
-                <td>${invoice.thangNam || ""}</td>
+                <td><strong>#${escapeHtml(invoice.idHoaDon || "")}</strong></td>
+                <td>${escapeHtml(invoice.idPhong || "")}</td>
+                <td>${escapeHtml(invoice.thangNam || "")}</td>
                 <td>${soDien} kWh</td>
                 <td>${soNuoc} m³</td>
                 <td style="font-weight:700;">${formatCurrency(invoice.tongTien || 0)}</td>
-                <td><span class="status-pill ${daDong ? "status-success" : "status-danger"}">${trangThai}</span></td>
+                <td><span class="status-pill ${daDong ? "status-success" : "status-danger"}">${escapeHtml(trangThai)}</span></td>
+                <td>${renderShareActions(invoice)}</td>
             </tr>
         `;
     });
@@ -548,7 +552,7 @@ function submitInvoiceForm(event) {
         chiSoNuocMoi: getInputValue("invoice-water-new")
     };
 
-    fetch(`${API_BASE}/invoices`, {
+    apiFetch(`${API_BASE}/invoices`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -591,6 +595,7 @@ function setDefaultInvoiceMonth() {
     }
 
     const date = new Date();
+    date.setDate(1);
     date.setMonth(date.getMonth() - 1);
     monthInput.value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
@@ -654,7 +659,7 @@ function loadStudentPortal(msv) {
         emptyState.style.display = "flex";
     }
 
-    fetch(`${API_BASE}/student-portal/${encodeURIComponent(msv)}`)
+    apiFetch(`${API_BASE}/student-portal/${encodeURIComponent(msv)}`)
         .then(async (response) => {
             const payload = await response.json();
             if (!response.ok) {
@@ -755,7 +760,7 @@ function submitStudentProfileForm(event) {
         idPhong: student.idPhong || ""
     };
 
-    fetch(`${API_BASE}/students/${encodeURIComponent(student.msv)}`, {
+    apiFetch(`${API_BASE}/students/${encodeURIComponent(student.msv)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -792,45 +797,92 @@ function renderRoommates(student, roomMates) {
         const isCurrentUser = mate.msv === student.msv;
         roomMateTable.innerHTML += `
             <tr ${isCurrentUser ? 'style="background:#f8fafc;"' : ""}>
-                <td><strong>${mate.msv || ""}</strong></td>
-                <td>${mate.hoTen || ""}${isCurrentUser ? " (Bạn)" : ""}</td>
+                <td><strong>${escapeHtml(mate.msv || "")}</strong></td>
+                <td>${escapeHtml(mate.hoTen || "")}${isCurrentUser ? " (Bạn)" : ""}</td>
                 <td>Giường ${index + 1}</td>
-                <td>${mate.sdt || "Chưa cập nhật"}</td>
+                <td>${escapeHtml(mate.sdt || "Chưa cập nhật")}</td>
             </tr>
         `;
     });
 }
 
 function renderInvoices(invoices) {
-    const tbody = document.getElementById("invoice-table-body");
+    // Hóa đơn cả phòng đã đóng đủ thì chuyển xuống lịch sử.
+    const sorted = [...invoices].sort(newestInvoiceFirst);
+    const paid = sorted.filter(isInvoicePaid);
+    const open = sorted.filter((invoice) => !isInvoicePaid(invoice));
+    renderInvoiceRows("invoice-table-body", open, "Bạn không có hóa đơn cần đóng.");
+    renderInvoiceRows("invoice-history-body", paid, "Chưa có hóa đơn nào đã đóng.");
+}
+
+function newestInvoiceFirst(a, b) {
+    const key = (invoice) => String(invoice.thangNam || "").split("/").reverse().join("");
+    return key(b).localeCompare(key(a)) || String(a.idPhong || "").localeCompare(String(b.idPhong || ""));
+}
+
+function isInvoicePaid(invoice) {
+    return invoice.paid === true;
+}
+
+function renderInvoiceRows(bodyId, invoices, emptyText) {
+    const tbody = document.getElementById(bodyId);
     if (!tbody) {
         return;
     }
 
-    tbody.innerHTML = "";
-
     if (!invoices.length) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Chưa có hóa đơn cho phòng hiện tại.</td></tr>';
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;">${escapeHtml(emptyText)}</td></tr>`;
         return;
     }
 
-    invoices.forEach((invoice) => {
+    const msv = (currentStudentPortalData?.student?.msv || "").toLowerCase();
+    tbody.innerHTML = invoices.map((invoice) => {
         const soDien = (invoice.chiSoDienMoi || 0) - (invoice.chiSoDienCu || 0);
         const soNuoc = (invoice.chiSoNuocMoi || 0) - (invoice.chiSoNuocCu || 0);
-        const trangThai = invoice.trangThai || "Chưa thanh toán";
-        const daDong = trangThai.toLowerCase().includes("đã") || trangThai.toLowerCase().includes("da");
+        const shares = Array.isArray(invoice.shares) ? invoice.shares : [];
+        const mine = shares.find((share) => String(share.msv).toLowerCase() === msv);
+        const done = isInvoicePaid(invoice) || Boolean(mine?.daDong);
+        let status = invoice.trangThai || "Chưa thanh toán";
+        if (!isInvoicePaid(invoice) && mine) {
+            const count = shares.filter((share) => share.daDong).length;
+            status = `${mine.daDong ? "Bạn đã đóng" : "Bạn chưa đóng"} (${count}/${shares.length} người)`;
+        }
 
-        tbody.innerHTML += `
+        return `
             <tr>
-                <td>${invoice.thangNam || ""}</td>
+                <td>${escapeHtml(invoice.thangNam || "")}</td>
                 <td>${soDien}</td>
                 <td>${soNuoc}</td>
-                <td style="font-weight:700; color:${daDong ? "var(--text-main)" : "var(--danger)"};">${formatCurrency(invoice.tongTien || 0)}</td>
-                <td><span class="status-pill ${daDong ? "status-success" : "status-danger"}">${trangThai}</span></td>
-                <td>${daDong ? "-" : `<button class="btn btn-primary btn-small" type="button" onclick="payInvoice(${invoice.idHoaDon})">Thanh toán</button>`}</td>
+                <td>${formatCurrency(invoice.tongTien || 0)}</td>
+                <td style="font-weight:700; color:${done ? "var(--text-main)" : "var(--danger)"};">${mine ? formatCurrency(mine.soTien) : "Chưa chia"}</td>
+                <td><span class="status-pill ${done ? "status-success" : "status-danger"}">${escapeHtml(status)}</span></td>
             </tr>
         `;
-    });
+    }).join("");
+}
+
+function renderShareActions(invoice) {
+    if (isInvoicePaid(invoice)) {
+        return "-";
+    }
+
+    const id = Number(invoice.idHoaDon);
+    const shares = Array.isArray(invoice.shares) ? invoice.shares : [];
+    if (!shares.length) {
+        return `<button class="btn btn-primary btn-small" type="button" onclick="payInvoice(${id})">Xác nhận đã đóng</button>`;
+    }
+
+    const buttons = shares.map((share) => share.daDong
+        ? `<span class="status-pill status-success">${escapeHtml(share.msv)} đã đóng</span>`
+        : `<button class="btn btn-primary btn-small" type="button" data-msv="${escapeHtml(share.msv)}" onclick="payShare(${id}, this.dataset.msv)">Xác nhận ${escapeHtml(share.msv)}: ${formatCurrency(share.soTien)}</button>`);
+    return `<div style="display:flex; gap:8px; flex-wrap:wrap;">${buttons.join("")}</div>`;
+}
+
+function payShare(invoiceId, msv) {
+    if (!window.confirm(`Xác nhận sinh viên ${msv} đã đóng tiền?`)) {
+        return;
+    }
+    confirmPayment(`${API_BASE}/invoices/${invoiceId}/shares/${encodeURIComponent(msv)}/pay`);
 }
 
 function loadRepairHistory() {
@@ -840,7 +892,7 @@ function loadRepairHistory() {
         return;
     }
 
-    fetch(`${API_BASE}/repairs?msv=${encodeURIComponent(student.msv)}`)
+    apiFetch(`${API_BASE}/repairs?msv=${encodeURIComponent(student.msv)}`)
         .then((response) => response.json())
         .then((items) => renderRepairHistory(items))
         .catch((error) => {
@@ -867,11 +919,11 @@ function renderRepairHistory(items) {
         list.innerHTML += `
             <div class="repair-history-item">
                 <div>
-                    <strong>${item.category || "Khác"}</strong>
-                    <p>${item.description || ""}</p>
+                    <strong>${escapeHtml(item.category || "Khác")}</strong>
+                    <p>${escapeHtml(item.description || "")}</p>
                 </div>
                 <div class="repair-meta">
-                    <span>${item.createdAt || ""}</span>
+                    <span>${escapeHtml(item.createdAt || "")}</span>
                     <span class="status-pill ${getRepairStatusClass(status)}">${formatRepairStatus(status)}</span>
                 </div>
             </div>
@@ -901,7 +953,7 @@ function submitRepairRequest(event) {
         description: form.querySelector("[name='repair-description']").value.trim()
     };
 
-    fetch(`${API_BASE}/repairs`, {
+    apiFetch(`${API_BASE}/repairs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -922,16 +974,17 @@ function submitRepairRequest(event) {
 }
 
 function payInvoice(invoiceId) {
-    fetch(`${API_BASE}/invoices/${invoiceId}/pay`, { method: "PUT" })
+    confirmPayment(`${API_BASE}/invoices/${invoiceId}/pay`);
+}
+
+function confirmPayment(url) {
+    apiFetch(url, { method: "PUT" })
         .then(async (response) => {
             const body = await response.json();
             if (!response.ok) {
                 throw new Error(body.message || "Thanh toán thất bại.");
             }
-            if (currentStudentPortalData?.student?.msv) {
-                loadStudentPortal(currentStudentPortalData.student.msv);
-            }
-            alert("Đã cập nhật trạng thái thanh toán.");
+            loadAdminInvoices();
         })
         .catch((error) => {
             console.error(error);
@@ -946,7 +999,7 @@ function renderStudentPortalError(message) {
             <div class="empty-state-card">
                 <i class="fa-solid fa-circle-exclamation"></i>
                 <h3>Không tải được dữ liệu</h3>
-                <p>${message}</p>
+                <p>${escapeHtml(message)}</p>
             </div>
         `;
     }
@@ -1012,6 +1065,10 @@ function getRepairStatusClass(status) {
     return "status-danger";
 }
 
+function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
 function setText(id, value) {
     const element = document.getElementById(id);
     if (element) {
@@ -1041,7 +1098,7 @@ function formatCurrency(value) {
 async function exportStudentsExcel() {
 
     try {
-        const response = await fetch("http://localhost:8081/api/students");
+        const response = await apiFetch(`${API_BASE}/students`);
 
         const students = await response.json();
 

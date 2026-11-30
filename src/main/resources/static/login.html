@@ -221,12 +221,8 @@
 
         <section class="login-panel">
             <h2>Chào mừng quay lại</h2>
-            <p>Bạn có thể đăng nhập bằng tài khoản đã có, hoặc tạo nhanh một tài khoản sinh viên để test ngay trên giao diện.</p>
+            <p>Sinh viên đăng nhập bằng MSV. Mật khẩu lần đầu là chính MSV.</p>
 
-            <div class="auth-tabs">
-                <button type="button" class="auth-tab active" data-auth-tab="login-panel-content">Đăng nhập</button>
-                <button type="button" class="auth-tab" data-auth-tab="register-panel-content">Đăng ký</button>
-            </div>
 
             <div id="login-panel-content" class="auth-panel active">
                 <form id="login-form" class="login-form">
@@ -247,28 +243,23 @@
                 </form>
             </div>
 
-            <div id="register-panel-content" class="auth-panel">
-                <form id="register-form" class="login-form">
+            <div id="change-panel-content" class="auth-panel">
+                <form id="change-form" class="login-form">
                     <div class="register-hint">
-                        Bạn có thể nhập <strong>MSV hoặc mã bất kỳ</strong> để tạo tài khoản test. Sau khi đăng ký, bạn đăng nhập bằng chính mã đó.
+                        Đây là lần đăng nhập đầu tiên. Hãy đặt mật khẩu mới (khác MSV) để tiếp tục.
                     </div>
                     <div>
-                        <label for="register-msv">MSV</label>
-                        <input type="text" id="register-msv" placeholder="Ví dụ: B21DCCN001" required>
+                        <label for="new-password">Mật khẩu mới</label>
+                        <input type="password" id="new-password" placeholder="Tối thiểu 6 ký tự" autocomplete="new-password" required>
                     </div>
                     <div>
-                        <label for="register-password">Mật khẩu</label>
-                        <input type="password" id="register-password" placeholder="Tối thiểu 6 ký tự" required>
+                        <label for="confirm-password">Xác nhận mật khẩu</label>
+                        <input type="password" id="confirm-password" placeholder="Nhập lại mật khẩu" autocomplete="new-password" required>
                     </div>
-                    <div>
-                        <label for="register-confirm-password">Xác nhận mật khẩu</label>
-                        <input type="password" id="register-confirm-password" placeholder="Nhập lại mật khẩu" required>
-                    </div>
-                    <div id="register-error" class="register-error"></div>
-                    <div id="register-success" class="register-success"></div>
+                    <div id="change-error" class="login-error"></div>
                     <button type="submit" class="btn btn-primary" style="justify-content:center; padding: 14px 20px;">
-                        <i class="fa-solid fa-user-plus"></i>
-                        <span>Tạo tài khoản</span>
+                        <i class="fa-solid fa-key"></i>
+                        <span>Đổi mật khẩu</span>
                     </button>
                 </form>
             </div>
@@ -279,18 +270,15 @@
         </section>
     </div>
 
+    <script src="js/api.js"></script>
     <script>
         const API_BASE = "/api";
         const loginForm = document.getElementById("login-form");
-        const registerForm = document.getElementById("register-form");
+        const changeForm = document.getElementById("change-form");
         const loginErrorBox = document.getElementById("login-error");
         const loginInfoBox = document.getElementById("login-info");
-        const registerErrorBox = document.getElementById("register-error");
-        const registerSuccessBox = document.getElementById("register-success");
-
-        document.querySelectorAll("[data-auth-tab]").forEach((tab) => {
-            tab.addEventListener("click", () => switchAuthTab(tab.dataset.authTab));
-        });
+        const changeErrorBox = document.getElementById("change-error");
+        let pendingPassword = "";
 
         loginForm.addEventListener("submit", async (event) => {
             event.preventDefault();
@@ -301,7 +289,7 @@
             const password = document.getElementById("password").value;
 
             try {
-                const response = await fetch(`${API_BASE}/auth/login`, {
+                const response = await apiFetch(`${API_BASE}/auth/login`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ username, password })
@@ -313,6 +301,11 @@
                 }
 
                 const data = await response.json();
+                if (data.mustChangePassword) {
+                    pendingPassword = password;
+                    showPanel("change-panel-content");
+                    return;
+                }
                 localStorage.setItem("userSession", JSON.stringify(data));
                 sessionStorage.removeItem("authMessage");
                 redirectByRole(data);
@@ -321,34 +314,30 @@
             }
         });
 
-        registerForm.addEventListener("submit", async (event) => {
+        changeForm.addEventListener("submit", async (event) => {
             event.preventDefault();
-            hideBox(registerErrorBox);
-            hideBox(registerSuccessBox);
-            hideBox(loginInfoBox);
-
-            const msv = document.getElementById("register-msv").value.trim();
-            const password = document.getElementById("register-password").value;
-            const confirmPassword = document.getElementById("register-confirm-password").value;
+            hideBox(changeErrorBox);
 
             try {
-                const response = await fetch(`${API_BASE}/auth/register`, {
+                const response = await apiFetch(`${API_BASE}/auth/change-password`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ msv, password, confirmPassword })
+                    body: JSON.stringify({
+                        oldPassword: pendingPassword,
+                        newPassword: document.getElementById("new-password").value,
+                        confirmPassword: document.getElementById("confirm-password").value
+                    })
                 });
 
                 const body = await response.json();
                 if (!response.ok) {
-                    throw new Error(body.message || "Đăng ký thất bại.");
+                    throw new Error(body.message || "Không đổi được mật khẩu.");
                 }
-
-                registerForm.reset();
-                document.getElementById("username").value = body.username || msv;
-                switchAuthTab("login-panel-content");
-                showBox(loginInfoBox, "Đăng ký thành công. Bạn có thể đăng nhập bằng MSV vừa tạo.");
+                pendingPassword = "";
+                localStorage.setItem("userSession", JSON.stringify(body));
+                redirectByRole(body);
             } catch (error) {
-                showBox(registerErrorBox, error.message || "Không thể tạo tài khoản.");
+                showBox(changeErrorBox, error.message || "Không đổi được mật khẩu.");
             }
         });
 
@@ -365,10 +354,7 @@
             }
         });
 
-        function switchAuthTab(panelId) {
-            document.querySelectorAll(".auth-tab").forEach((tab) => {
-                tab.classList.toggle("active", tab.dataset.authTab === panelId);
-            });
+        function showPanel(panelId) {
             document.querySelectorAll(".auth-panel").forEach((panel) => {
                 panel.classList.toggle("active", panel.id === panelId);
             });
