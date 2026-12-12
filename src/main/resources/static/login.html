@@ -240,6 +240,10 @@
                         <i class="fa-solid fa-right-to-bracket"></i>
                         <span>Vào hệ thống</span>
                     </button>
+                    <button type="button" id="demo-button" class="btn btn-secondary" style="justify-content:center; padding: 14px 20px;">
+                        <i class="fa-solid fa-eye"></i>
+                        <span>Xem thử (sinh viên demo)</span>
+                    </button>
                 </form>
             </div>
 
@@ -312,6 +316,13 @@
             } catch (error) {
                 showBox(loginErrorBox, error.message || "Không thể kết nối tới backend.");
             }
+        });
+
+        // Tài khoản công khai trong db/demo-data.sql.
+        document.getElementById("demo-button").addEventListener("click", () => {
+            document.getElementById("username").value = "DEMO01";
+            document.getElementById("password").value = "demo-ktx-2026";
+            loginForm.requestSubmit();
         });
 
         changeForm.addEventListener("submit", async (event) => {

@@ -115,15 +115,17 @@ Cần JDK 17 trở lên và MySQL 8. MariaDB 10.4 đi kèm XAMPP cũng chạy đ
 
 ## Deploy
 
-Cần một MySQL trên cloud và một nơi chạy Docker (ví dụ Aiven và Render).
+Cần một MySQL trên cloud và một nơi chạy Docker (ví dụ TiDB Cloud Starter và Render).
 
 1. Tạo database, chạy `db/schema.sql`, `db/sample-data.sql`. Muốn có tài khoản dùng thử thì chạy thêm
-   `db/demo-data.sql` (tên đăng nhập và mật khẩu ghi trong file).
+   `db/demo-data.sql` (tên đăng nhập và mật khẩu ghi trong file, trang đăng nhập
+   có nút **Xem thử** dùng tài khoản này). Trên TiDB Cloud: chạy trong SQL Editor, trước đó
+   `CREATE DATABASE ql_ky_tuc_xa; USE ql_ky_tuc_xa;`.
 2. Tạo web service từ repo này (dùng `Dockerfile`) và đặt biến môi trường:
 
    | Biến | Giá trị |
    |---|---|
-   | `DB_URL` | `jdbc:mysql://<host>:<port>/<database>?sslMode=REQUIRED&serverTimezone=Asia/Ho_Chi_Minh` |
+   | `DB_URL` | `jdbc:mysql://<host>:<port>/<database>?sslMode=VERIFY_IDENTITY&serverTimezone=Asia/Ho_Chi_Minh` |
    | `DB_USERNAME`, `DB_PASSWORD` | Tài khoản database |
    | `APP_ADMIN_PASSWORD` | Mật khẩu admin, đặt đủ mạnh |
 
