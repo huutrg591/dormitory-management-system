@@ -2,25 +2,18 @@ package com.example.TTCS.service;
 
 import com.example.TTCS.model.RepairRequest;
 import com.example.TTCS.model.Student;
+import com.example.TTCS.repository.RepairRequestRepository;
 import com.example.TTCS.repository.StudentRepository;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 public class RepairRequestService {
-
-    private static final Path STORAGE_PATH = Path.of("data", "repair-requests.json");
 
     private static final DateTimeFormatter DATE_FORMATTER =
             DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
@@ -35,57 +28,22 @@ public class RepairRequestService {
     private static final Map<String, String> STATUS_ALIASES = createStatusAliases();
 
     @Autowired
-    private ObjectMapper objectMapper;
+    private RepairRequestRepository repairRequestRepository;
 
     @Autowired
     private StudentRepository studentRepository;
 
-    private final AtomicLong sequence = new AtomicLong(1);
-    private final List<RepairRequest> requests = new ArrayList<>();
-
-    @PostConstruct
-    public synchronized void init() {
-        try {
-            Files.createDirectories(STORAGE_PATH.getParent());
-
-            if (Files.exists(STORAGE_PATH)) {
-                List<RepairRequest> stored = objectMapper.readValue(
-                        STORAGE_PATH.toFile(),
-                        new TypeReference<List<RepairRequest>>() {}
-                );
-
-                requests.clear();
-                requests.addAll(stored);
-
-                long maxId = requests.stream()
-                        .map(RepairRequest::getId)
-                        .filter(Objects::nonNull)
-                        .mapToLong(Long::longValue)
-                        .max()
-                        .orElse(0L);
-
-                sequence.set(maxId + 1);
-            }
-        } catch (IOException e) {
-            throw new RuntimeException("Không thể khởi tạo dữ liệu yêu cầu sửa chữa", e);
-        }
+    public List<RepairRequest> getByMsv(String msv) {
+        return repairRequestRepository.findByMsvIgnoreCaseOrderByIdDesc(msv);
     }
 
-    public synchronized List<RepairRequest> getByMsv(String msv) {
-        return requests.stream()
-                .filter(r -> r.getMsv() != null && r.getMsv().equalsIgnoreCase(msv))
-                .sorted(Comparator.comparing(RepairRequest::getId).reversed())
-                .toList();
-    }
-
-    public synchronized List<RepairRequest> getAll(String status) {
-        return requests.stream()
+    public List<RepairRequest> getAll(String status) {
+        return repairRequestRepository.findAll(Sort.by(Sort.Direction.DESC, "id")).stream()
                 .filter(r -> matchesStatus(r, status))
-                .sorted(Comparator.comparing(RepairRequest::getId).reversed())
                 .toList();
     }
 
-    public synchronized RepairRequest create(
+    public RepairRequest create(
             String msv,
             String roomId,
             String category,
@@ -98,6 +56,14 @@ public class RepairRequestService {
 
         if (description == null || description.isBlank()) {
             throw new IllegalArgumentException("Mô tả không được để trống");
+        }
+
+        // Khớp độ dài cột trong db/schema.sql.
+        if (description.trim().length() > 1000) {
+            throw new IllegalArgumentException("Mô tả tối đa 1000 ký tự");
+        }
+        if (category != null && category.trim().length() > 100) {
+            throw new IllegalArgumentException("Loại yêu cầu tối đa 100 ký tự");
         }
 
         Student student = studentRepository.findById(msv)
@@ -113,7 +79,7 @@ public class RepairRequestService {
         String finalRoomId = student.getIdPhong();
 
         RepairRequest request = new RepairRequest(
-                sequence.getAndIncrement(),
+                null,
                 msv.trim(),
                 finalRoomId,
                 category == null || category.isBlank() ? "Khác" : category.trim(),
@@ -122,23 +88,18 @@ public class RepairRequestService {
                 LocalDateTime.now().format(DATE_FORMATTER)
         );
 
-        requests.add(request);
-        persist();
-        return request;
+        return repairRequestRepository.save(request);
     }
 
-    public synchronized RepairRequest updateStatus(Long id, String status) {
+    public RepairRequest updateStatus(Long id, String status) {
         String normalizedStatus = normalizeStatus(status);
 
-        RepairRequest request = requests.stream()
-                .filter(r -> r.getId() != null && r.getId().equals(id))
-                .findFirst()
+        RepairRequest request = repairRequestRepository.findById(id)
                 .orElseThrow(() ->
                         new IllegalArgumentException("Không tìm thấy yêu cầu sửa chữa"));
 
         request.setStatus(normalizedStatus);
-        persist();
-        return request;
+        return repairRequestRepository.save(request);
     }
 
     private boolean matchesStatus(RepairRequest item, String status) {
@@ -163,15 +124,6 @@ public class RepairRequestService {
                 .findFirst()
                 .orElseThrow(() ->
                         new IllegalArgumentException("Trạng thái không hợp lệ"));
-    }
-
-    private void persist() {
-        try {
-            objectMapper.writerWithDefaultPrettyPrinter()
-                    .writeValue(STORAGE_PATH.toFile(), requests);
-        } catch (IOException e) {
-            throw new RuntimeException("Không thể lưu yêu cầu sửa chữa", e);
-        }
     }
 
     private static Map<String, String> createStatusAliases() {

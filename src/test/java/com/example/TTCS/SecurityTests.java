@@ -12,14 +12,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import jakarta.servlet.http.Cookie;
+
+import javax.sql.DataSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -36,6 +40,7 @@ class SecurityTests {
     @Autowired AccountService accountService;
     @Autowired PasswordEncoder encoder;
     @Autowired JdbcTemplate jdbc;
+    @Autowired DataSource dataSource;
 
     @BeforeEach
     void seed() {
@@ -225,6 +230,37 @@ class SecurityTests {
         } finally {
             jdbc.execute("ALTER TABLE tai_khoan ALTER COLUMN password VARCHAR(100)");
         }
+    }
+
+    @Test
+    void repairRequestsAreStoredInTheDatabase() throws Exception {
+        jdbc.update("DELETE FROM yeu_cau_sua_chua");
+        MockHttpSession sv1 = login("SV1", "sv1-pass");
+        send(post("/api/repairs"), sv1, "{\"msv\":\"SV1\",\"description\":\"Hỏng đèn\"}")
+                .andExpect(status().isOk());
+        Long id = jdbc.queryForObject("SELECT id FROM yeu_cau_sua_chua WHERE msv = 'SV1'", Long.class);
+        send(put("/api/repairs/" + id + "/status"), login("admin", "admin-pass"), "{\"status\":\"dang xu ly\"}")
+                .andExpect(status().isOk());
+        assertEquals("Đang xử lý",
+                jdbc.queryForObject("SELECT trang_thai FROM yeu_cau_sua_chua WHERE id = ?", String.class, id));
+        send(get("/api/repairs?msv=SV1"), sv1, null).andExpect(jsonPath("$[0].description").value("Hỏng đèn"));
+        send(post("/api/repairs"), sv1, "{\"msv\":\"SV1\",\"description\":\"" + "a".repeat(1001) + "\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Mô tả tối đa 1000 ký tự"));
+    }
+
+    @Test
+    void demoAccountLogsInWithoutForcedPasswordChange() throws Exception {
+        students.deleteAll();
+        accounts.deleteAll();
+        jdbc.update("DELETE FROM phong");
+        ResourceDatabasePopulator data = new ResourceDatabasePopulator(
+                new FileSystemResource("db/sample-data.sql"), new FileSystemResource("db/demo-data.sql"));
+        data.setSqlScriptEncoding("UTF-8");
+        data.execute(dataSource);
+        accountService.hashPlainPasswords();
+        tryLogin("DEMO01", "demo-ktx-2026").andExpect(status().isOk())
+                .andExpect(jsonPath("$.mustChangePassword").value(false));
     }
 
     @Test
