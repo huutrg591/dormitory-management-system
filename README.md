@@ -87,6 +87,8 @@ Cần JDK 17 trở lên và MySQL 8. MariaDB 10.4 đi kèm XAMPP cũng chạy đ
 
    - Chạy `db/upgrade-invoice-shares.sql`. Hóa đơn cũ giữ nguyên cho cả phòng, không chia lại.
    - Chỉ khi cột `tai_khoan.password` ngắn hơn 60 ký tự mới cần chạy `db/upgrade-password.sql`.
+   - Chạy `db/upgrade-repair-requests.sql` để tạo bảng yêu cầu sửa chữa. Dữ liệu cũ trong
+     `data/repair-requests.json` không được tự chuyển sang.
    - Lần khởi động kế tiếp sẽ băm mật khẩu cũ và tạo tài khoản cho sinh viên chưa có
      (vài trăm sinh viên mất khoảng nửa phút).
 
@@ -111,6 +113,23 @@ Cần JDK 17 trở lên và MySQL 8. MariaDB 10.4 đi kèm XAMPP cũng chạy đ
 
    Mở <http://localhost:8081>.
 
+## Deploy
+
+Cần một MySQL trên cloud và một nơi chạy Docker (ví dụ Aiven và Render).
+
+1. Tạo database, chạy `db/schema.sql`, `db/sample-data.sql`. Muốn có tài khoản dùng thử thì chạy thêm
+   `db/demo-data.sql` (tên đăng nhập và mật khẩu ghi trong file).
+2. Tạo web service từ repo này (dùng `Dockerfile`) và đặt biến môi trường:
+
+   | Biến | Giá trị |
+   |---|---|
+   | `DB_URL` | `jdbc:mysql://<host>:<port>/<database>?sslMode=REQUIRED&serverTimezone=Asia/Ho_Chi_Minh` |
+   | `DB_USERNAME`, `DB_PASSWORD` | Tài khoản database |
+   | `APP_ADMIN_PASSWORD` | Mật khẩu admin, đặt đủ mạnh |
+
+Tài khoản dùng thử là công khai: ai cũng đổi được mật khẩu của nó. Khi đó nạp lại dữ liệu demo.
+Chỉ dùng dữ liệu giả trên bản demo.
+
 ## Kiểm thử
 
 ```powershell
@@ -121,7 +140,6 @@ Test dùng database H2 trong bộ nhớ, không cần MySQL.
 
 ## Hạn chế hiện tại
 
-- Yêu cầu sửa chữa lưu trong file `data/repair-requests.json`, chưa chuyển sang MySQL.
 - Đăng nhập chưa giới hạn số lần thử.
 - Tài khoản chưa đổi mật khẩu vẫn có thể bị người biết MSV đăng nhập và đặt mật khẩu trước.
 - Chưa có chức năng quản trị viên đặt lại mật khẩu.
